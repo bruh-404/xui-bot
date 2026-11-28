@@ -65,6 +65,7 @@ def localized_commands(lang: str, is_admin: bool = False) -> list[BotCommand]:
         BotCommand(command="start", description=tr(lang, "CMD_DESC_START")),
         BotCommand(command="menu", description=tr(lang, "CMD_DESC_MENU")),
         BotCommand(command="lang", description=tr(lang, "CMD_DESC_LANG")),
+        BotCommand(command="currency", description=tr(lang, "CMD_DESC_CURRENCY")),
     ]
     if is_admin:
         cmds.append(BotCommand(command="admin", description=tr(lang, "CMD_DESC_ADMIN")))

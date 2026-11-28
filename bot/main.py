@@ -197,6 +197,7 @@ async def main() -> None:
                 BotCommand(command="start", description="شروع و منوی فروشگاه | Start"),
                 BotCommand(command="menu", description="منوی اصلی | Main menu"),
                 BotCommand(command="lang", description="تغییر زبان | Language | Sprache"),
+                BotCommand(command="currency", description="واحد پول | Currency | Währung"),
                 BotCommand(command="admin", description="پنل مدیریت | Admin Panel"),
             ]
         )

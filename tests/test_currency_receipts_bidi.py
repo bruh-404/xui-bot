@@ -1,0 +1,215 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+import pytest_asyncio
+from aiogram.types import CallbackQuery
+
+from bot.db.models import ReceiptStatus
+from bot.db.session import DatabaseManager
+from bot.db.store_repository import (
+    BotSettingsRepository,
+    CustomerRepository,
+    ReceiptRepository,
+)
+from bot.handlers.middlewares import AuthMiddleware
+from bot.services.wallet import WalletService, receipt_review_keyboard
+from bot.ui.formatters import format_currency_amount, parse_user_amount_to_toman
+from bot.ui.keyboards import (
+    buy_packages_keyboard,
+    checkout_confirm_keyboard,
+    currency_selector_keyboard,
+    wallet_amounts_keyboard,
+)
+from bot.ui.keyboards import (
+    test_config_types_keyboard as build_test_config_types_keyboard,
+)
+
+
+@pytest_asyncio.fixture
+async def wallet_env(tmp_path):
+    db_file = tmp_path / "curr_receipts.db"
+    db_manager = DatabaseManager(f"sqlite:///{db_file}")
+    await db_manager.init_db(super_admin_id=900001)
+
+    mock_bot = AsyncMock()
+    sent_msg = MagicMock()
+    sent_msg.message_id = 321
+    mock_bot.send_message.return_value = sent_msg
+    mock_bot.send_photo.return_value = sent_msg
+
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(
+            card_number="6037-9911-4444-5555",
+            card_holder_name="مدیر تست",
+            receipt_channel_id=-100888777,
+            eur_rate_toman=70000,
+            usd_rate_toman=65000,
+        )
+
+    wallet_svc = WalletService(db_manager, bot=mock_bot)
+    yield {"db": db_manager, "bot": mock_bot, "wallet": wallet_svc}
+    await db_manager.close()
+
+
+def test_bidi_isolation_across_fa_en_de_and_multi_currency_formatting():
+    ct = SimpleNamespace(
+        id=1,
+        name="عادی",
+        allow_custom_gb=True,
+        price_per_gb=7000,
+        test_volume_gb=0.1,
+        test_duration_hours=2,
+    )
+    pkgs = [
+        SimpleNamespace(
+            id=1,
+            name="نامحدود یک‌کاربره",
+            volume_gb=100.0,
+            limit_ip=1,
+            duration_days=32,
+            price_toman=180000,
+        )
+    ]
+
+    kb_de = buy_packages_keyboard(ct, pkgs, lang="de", currency="EUR", eur_rate=70000)
+    lbl_de = kb_de.inline_keyboard[0][0].text
+    assert lbl_de.startswith("\u200e📦 ")
+    assert "\u2068نامحدود یک‌کاربره\u2069" in lbl_de
+    assert "\u2066100 GB • 1 IP • 32T\u2069" in lbl_de
+    assert "€2.57" in lbl_de
+    assert "\u2066€0.10\u2069/GB" in kb_de.inline_keyboard[1][0].text
+
+    kb_en = buy_packages_keyboard(ct, pkgs, lang="en", currency="USD", usd_rate=60000)
+    lbl_en = kb_en.inline_keyboard[0][0].text
+    assert lbl_en.startswith("\u200e📦 ")
+    assert "\u2068نامحدود یک‌کاربره\u2069" in lbl_en
+    assert "\u2066100 GB • 1 IP • 32d\u2069" in lbl_en
+    assert "$3.00" in lbl_en
+
+    kb_fa = buy_packages_keyboard(ct, pkgs, lang="fa", currency="IRT")
+    lbl_fa = kb_fa.inline_keyboard[0][0].text
+    assert lbl_fa.startswith("\u200f📦 ")
+    assert "GB" not in lbl_fa
+    assert "۱۰۰ گیگ" in lbl_fa
+
+    t_de = build_test_config_types_keyboard([ct], lang="de").inline_keyboard[0][0].text
+    assert t_de.startswith("\u200e🧪 Test ")
+    assert "\u20660.1 GB • 2Std\u2069" in t_de
+
+    assert parse_user_amount_to_toman("150,000", "IRT") == 150000
+    assert parse_user_amount_to_toman("2,50", "EUR", eur_rate=70000) == 175000
+    assert parse_user_amount_to_toman("10.00", "USD", usd_rate=65000) == 650000
+    assert "€2.00" in format_currency_amount(140000, "EUR", eur_rate=70000, lang="de")
+
+    eur_kb = wallet_amounts_keyboard(lang="de", currency="EUR", eur_rate=70000)
+    assert "€2" in eur_kb.inline_keyboard[0][0].text
+    assert eur_kb.inline_keyboard[0][0].callback_data == "topup_amt:140000"
+
+    curr_kb = currency_selector_keyboard(current_currency="EUR", lang="de")
+    assert any(b.callback_data == "set_curr:EUR" for r in curr_kb.inline_keyboard for b in r)
+
+    ck_kb = checkout_confirm_keyboard(
+        has_code=False, can_afford=False, lang="de", shortfall_display="€2.57"
+    )
+    assert any(b.callback_data == "checkout:direct_pay" for r in ck_kb.inline_keyboard for b in r)
+
+
+@pytest.mark.asyncio
+async def test_receipt_5_buttons_direct_order_oneshot_reply_price_edit_and_ban_unban(wallet_env):
+    db = wallet_env["db"]
+    bot = wallet_env["bot"]
+    wallet = wallet_env["wallet"]
+
+    async with db.session() as session:
+        await CustomerRepository(session).upsert_on_start(
+            5001, "amir_test", "Amir", language_code="de"
+        )
+
+    receipt = await wallet.submit_receipt(
+        customer_tg_id=5001,
+        amount_toman=180000,
+        expected_amount_toman=180000,
+        receipt_type="photo",
+        receipt_file_id="photo_xyz",
+        receipt_text="واریز شد",
+        order_mode="package",
+        order_package_id=10,
+        order_config_type_id=1,
+        order_label="عادی — ۳۰ گیگ",
+    )
+    bot.send_photo.assert_awaited_once()
+    cap = bot.send_photo.await_args.kwargs["caption"]
+    assert "@amir_test" in cap
+    assert "180,000" in cap
+    assert "عادی — ۳۰ گیگ" in cap
+
+    kb = receipt_review_keyboard(receipt.id, customer_tg_id=5001)
+    cb_datas = [b.callback_data for row in kb.inline_keyboard for b in row]
+    assert f"rcpt:accept:{receipt.id}" in cb_datas
+    assert f"rcpt:reject:{receipt.id}" in cb_datas
+    assert f"rcpt:reply:{receipt.id}" in cb_datas
+    assert f"rcpt:edit_price:{receipt.id}" in cb_datas
+    assert f"rcpt:ban:{receipt.id}:5001" in cb_datas
+
+    ok_r1, _ = await wallet.send_admin_reply_to_user(
+        receipt.id, admin_id=900001, text="مبلغ ناقص است"
+    )
+    assert ok_r1 is True
+
+    ok_u1, _ = await wallet.submit_user_reply_to_channel(
+        receipt.id, reply_round=1, user_tg_id=5001, text="الان بقیه را می‌فرستم"
+    )
+    assert ok_u1 is True
+    bot.edit_message_reply_markup.assert_awaited()
+
+    ok_u2, err_u2 = await wallet.submit_user_reply_to_channel(
+        receipt.id, reply_round=1, user_tg_id=5001, text="اسپم دوم"
+    )
+    assert ok_u2 is False
+    assert err_u2 == "already_used"
+
+    ok_r2, _ = await wallet.send_admin_reply_to_user(receipt.id, admin_id=900001, text="باشه بفرست")
+    assert ok_r2 is True
+    ok_u3, _ = await wallet.submit_user_reply_to_channel(
+        receipt.id, reply_round=2, user_tg_id=5001, text="فرستادم"
+    )
+    assert ok_u3 is True
+
+    ok_adj, new_bal, adj_rcpt = await wallet.approve_receipt(
+        receipt.id, reviewer_id=900001, override_amount_toman=150000
+    )
+    assert ok_adj is True
+    assert new_bal == 150000
+    assert adj_rcpt.amount_toman == 150000
+    assert adj_rcpt.expected_amount_toman == 180000
+
+    receipt2 = await wallet.submit_receipt(
+        customer_tg_id=5001,
+        amount_toman=100000,
+        receipt_type="text",
+        receipt_text="fake receipt",
+    )
+    ok_ban, _ = await wallet.ban_customer_from_receipt(receipt2.id, 5001, admin_id=900001)
+    assert ok_ban is True
+
+    async with db.session() as session:
+        r2_db = await ReceiptRepository(session).get_by_id(receipt2.id)
+        assert r2_db.status == ReceiptStatus.REJECTED.value
+        blocked_list = await CustomerRepository(session).list_blocked()
+        assert any(c.telegram_id == 5001 for c in blocked_list)
+
+    mw = AuthMiddleware(db, super_admin_id=900001)
+    handler = AsyncMock(return_value="ok")
+    banned_user = MagicMock(id=5001, username="amir_test", full_name="Amir", language_code="de")
+    cb = MagicMock(spec=CallbackQuery)
+    cb.data = "cust:wallet"
+    cb.answer = AsyncMock()
+
+    assert await mw(handler, cb, {"event_from_user": banned_user}) is None
+    handler.assert_not_called()
+
+    async with db.session() as session:
+        await CustomerRepository(session).set_blocked(5001, False)
+
+    assert await mw(handler, cb, {"event_from_user": banned_user}) == "ok"

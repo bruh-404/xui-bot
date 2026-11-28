@@ -28,11 +28,11 @@ This project is a standalone management, storefront, and automation client built
 
 ## Key Features
 
-### 1. Customer Storefront, Multi-Language UI & Wallet
-- **Trilingual Bot UI (`English · فارسی · Deutsch`):** Automatically detects each user's initial Telegram language (`en`, `fa`, `de`) on `/start` and includes an interactive **`🌐 Language`** switcher (`/lang` or main menu button) that persists the user's preferred language and localizes menus, buttons, checkout, alerts, dates, and admin panels.
-- Automatically registers users on `/start` and saves their Telegram profile so the admin can broadcast messages to all users at any time.
-- Integrated wallet system in Toman with card-to-card bank instructions configured from admin settings.
-- Photo or text payment receipts are forwarded to a dedicated verification channel with inline `Accept` and `Reject` moderation buttons.
+### 1. Customer Storefront, Multi-Language UI, Multi-Currency & Wallet
+- **Trilingual Bot UI (`English · فارسی · Deutsch`) with Full Unicode Bidi Isolation:** Automatically detects each user's language (`en`, `fa`, `de`) on `/start` and offers `/lang` + **`🌐 Language`** switching with strict directional isolation (`LRI`/`FSI`/`RLI`) so Persian plan names never scramble numbers or buttons in English/German.
+- **Multi-Currency Display (`IRT · EUR · USD`):** German users default to Euro (`€`), and every user can switch currencies anytime via `/currency`, Wallet, or Language settings. Admins set live `EUR` and `USD` conversion rates in Bot Settings.
+- **Seamless Direct Checkout & Custom Wallet Top-Up:** If wallet balance covers a plan, it deducts automatically; if not, checkout offers a **Direct Payment** button with the exact shortfall amount so the user sends their receipt photo/text immediately (and auto-activates the plan upon approval). Users can also top up any custom amount in their selected currency.
+- **5-Button Receipt Moderation & Ban/Unban:** Forwarded receipts include the customer's `@username`, expected amount, and 5 inline controls: **`✅ Accept`**, **`❌ Reject`**, **`💬 Reply`** (1-shot anti-spam reply loop: user gets one reply button that disappears after sending until admin replies again), **`✏️ Edit Price`** (credits the actual received amount straight to the user's wallet), and **`🚫 Ban User`** — paired with a dedicated **Banned Users / Unban** panel in Admin Settings.
 - `My Packages` dashboard showing active subscriptions, remaining traffic (or unlimited status), remaining duration, subscription URL, per-inbound links, and QR codes.
 
 ### 2. Dynamic Config Types, Packages & Test Accounts

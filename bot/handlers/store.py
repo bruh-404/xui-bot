@@ -28,8 +28,11 @@ from bot.services.campaigns import (
 )
 from bot.services.discounts import DiscountService, format_discount_label
 from bot.services.store import StoreError, StoreService
+from bot.services.wallet import WalletService
 from bot.ui.formatters import (
+    bidi_isolate,
     format_bytes,
+    format_currency_amount,
     format_date_localized,
     format_progress_bar,
     format_remaining_time,
@@ -58,6 +61,7 @@ class StoreBuySG(StatesGroup):
     waiting_custom_gb = State()
     confirming_checkout = State()
     waiting_discount_code = State()
+    waiting_direct_receipt = State()
 
 
 async def _deliver_configs_bundle(
@@ -92,6 +96,7 @@ async def _render_checkout_card(
     store_service: StoreService,
     customer_tg_id: int,
     lang: str = "fa",
+    currency: str = "IRT",
 ) -> None:
     data = await state.get_data()
     gross_price = int(data["gross_price"])
@@ -105,6 +110,20 @@ async def _render_checkout_card(
         lang=lang,
     )
 
+    async with store_service.db_manager.session() as session:
+        settings = await BotSettingsRepository(session).get()
+        eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
+
+    gross_disp = format_currency_amount(
+        preview["gross_price"], currency, eur_rate, usd_rate, lang=lang
+    )
+    final_disp = format_currency_amount(
+        preview["final_price"], currency, eur_rate, usd_rate, lang=lang
+    )
+    wal_disp = format_currency_amount(
+        preview["wallet_balance"], currency, eur_rate, usd_rate, lang=lang
+    )
+
     disc_line = ""
     if preview["discount_amount"] > 0:
         tag = (
@@ -112,28 +131,50 @@ async def _render_checkout_card(
             if preview["applied_code"] == "FIRST_PURCHASE"
             else tr(lang, "DISCOUNT_TAG", code=preview["applied_code"])
         )
-        t_unit = "Toman" if lang != "fa" else "تومان"
-        disc_line = f"🎟 {tag}: <b>-{preview['discount_amount']:,} {t_unit}</b>\n"
+        d_disp = format_currency_amount(
+            preview["discount_amount"], currency, eur_rate, usd_rate, lang=lang
+        )
+        disc_line = f"🎟 {tag}: <b>-{d_disp}</b>\n"
+
+    shortfall_toman = max(0, preview["final_price"] - preview["wallet_balance"])
+    shortfall_disp: str | None = None
+    shortfall_line = ""
+    if not preview["can_afford"] and shortfall_toman > 0:
+        shortfall_disp = format_currency_amount(
+            shortfall_toman, currency, eur_rate, usd_rate, lang=lang
+        )
+        shortfall_line = tr(lang, "CHECKOUT_SHORTFALL_LINE", shortfall_display=shortfall_disp)
+
+    action_hint = (
+        tr(lang, "CHECKOUT_HINT_WALLET")
+        if preview["can_afford"]
+        else tr(lang, "CHECKOUT_HINT_DIRECT")
+    )
 
     text = tr(
         lang,
-        "CHECKOUT_SUMMARY",
-        ct_name=data["ct_name"],
-        pkg_label=data["pkg_label"],
-        gross_price=preview["gross_price"],
+        "CHECKOUT_SUMMARY_CURR",
+        ct_name=bidi_isolate(data["ct_name"]),
+        pkg_label=bidi_isolate(data["pkg_label"]),
+        gross_display=gross_disp,
         discount_line=disc_line,
-        final_price=preview["final_price"],
-        wallet_balance=preview["wallet_balance"],
+        final_display=final_disp,
+        wallet_display=wal_disp,
+        shortfall_line=shortfall_line,
+        action_hint=action_hint,
     )
     if preview["final_price"] == 0:
         text += tr(lang, "CHECKOUT_FREE_NOTICE")
-    elif not preview["can_afford"]:
-        text += tr(lang, "CHECKOUT_INSUFFICIENT")
+
+    await state.update_data(
+        shortfall_toman=shortfall_toman, final_price_toman=preview["final_price"]
+    )
 
     kb = checkout_confirm_keyboard(
         has_code=bool(discount_code),
         can_afford=preview["can_afford"],
         lang=lang,
+        shortfall_display=shortfall_disp,
     )
     if isinstance(target, CallbackQuery):
         await safe_edit_message(target, text=text, reply_markup=kb)
@@ -169,6 +210,7 @@ async def cb_buy_choose_package(
     query: CallbackQuery,
     db_manager: DatabaseManager,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     ct_id = int(query.data.split(":")[1])
     async with db_manager.session() as session:
@@ -177,13 +219,24 @@ async def cb_buy_choose_package(
             await query.answer(tr(lang, "SECTION_INACTIVE"), show_alert=True)
             return
         pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=True)
+        settings = await BotSettingsRepository(session).get()
+        eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
 
-    text = tr(lang, "BUY_CHOOSE_PACKAGE", ct_name=ct.name)
+    text = tr(lang, "BUY_CHOOSE_PACKAGE", ct_name=bidi_isolate(ct.name))
     if ct.description:
         text += f"\n\nℹ️ <i>{ct.description}</i>"
 
     await safe_edit_message(
-        query, text=text, reply_markup=buy_packages_keyboard(ct, pkgs, lang=lang)
+        query,
+        text=text,
+        reply_markup=buy_packages_keyboard(
+            ct,
+            pkgs,
+            lang=lang,
+            currency=currency,
+            eur_rate=eur_rate,
+            usd_rate=usd_rate,
+        ),
     )
     await query.answer()
 
@@ -195,6 +248,7 @@ async def cb_select_fixed_package(
     db_manager: DatabaseManager,
     store_service: StoreService,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     pkg_id = int(query.data.split(":")[1])
     async with db_manager.session() as session:
@@ -214,7 +268,9 @@ async def cb_select_fixed_package(
         gross_price=pkg.price_toman,
         discount_code=None,
     )
-    await _render_checkout_card(query, state, store_service, query.from_user.id, lang=lang)
+    await _render_checkout_card(
+        query, state, store_service, query.from_user.id, lang=lang, currency=currency
+    )
     await query.answer()
 
 
@@ -224,21 +280,25 @@ async def cb_select_custom_gb(
     state: FSMContext,
     db_manager: DatabaseManager,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     ct_id = int(query.data.split(":")[1])
     async with db_manager.session() as session:
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
+        settings = await BotSettingsRepository(session).get()
+        eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
     if not ct or not ct.allow_custom_gb or ct.price_per_gb <= 0:
         await query.answer(tr(lang, "CUSTOM_GB_DISABLED"), show_alert=True)
         return
 
     await state.set_state(StoreBuySG.waiting_custom_gb)
     await state.update_data(ct_id=ct.id, ct_name=ct.name)
+    gb_price_disp = format_currency_amount(ct.price_per_gb, currency, eur_rate, usd_rate, lang=lang)
     text = tr(
         lang,
         "PROMPT_CUSTOM_GB",
-        ct_name=ct.name,
-        price_per_gb=ct.price_per_gb,
+        ct_name=bidi_isolate(ct.name),
+        price_per_gb=gb_price_disp,
         days=ct.custom_gb_default_days,
         min_gb=ct.custom_gb_min,
         max_gb=ct.custom_gb_max,
@@ -254,6 +314,7 @@ async def msg_custom_gb_input(
     db_manager: DatabaseManager,
     store_service: StoreService,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     raw = (
         (message.text or "")
@@ -277,7 +338,7 @@ async def msg_custom_gb_input(
         return
 
     gross_price = int(round(vol_gb * ct.price_per_gb))
-    pkg_lbl = f"Custom ({vol_gb:g} GB)" if lang != "fa" else f"حجم دلخواه ({vol_gb:g} GB)"
+    pkg_lbl = f"Custom ({vol_gb:g} GB)" if lang != "fa" else f"حجم دلخواه ({vol_gb:g} گیگ)"
     await state.set_state(StoreBuySG.confirming_checkout)
     await state.update_data(
         buy_mode="custom_gb",
@@ -287,7 +348,9 @@ async def msg_custom_gb_input(
         gross_price=gross_price,
         discount_code=None,
     )
-    await _render_checkout_card(message, state, store_service, message.from_user.id, lang=lang)
+    await _render_checkout_card(
+        message, state, store_service, message.from_user.id, lang=lang, currency=currency
+    )
 
 
 @router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:discount")
@@ -308,6 +371,7 @@ async def msg_process_discount_code(
     discount_service: DiscountService,
     store_service: StoreService,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     code = (message.text or "").strip().upper()
     data = await state.get_data()
@@ -324,13 +388,122 @@ async def msg_process_discount_code(
     if not ok:
         await message.answer(err or tr(lang, "INVALID_DISCOUNT_FALLBACK"))
         await state.set_state(StoreBuySG.confirming_checkout)
-        await _render_checkout_card(message, state, store_service, message.from_user.id, lang=lang)
+        await _render_checkout_card(
+            message, state, store_service, message.from_user.id, lang=lang, currency=currency
+        )
         return
 
     await state.update_data(discount_code=code)
     await state.set_state(StoreBuySG.confirming_checkout)
     await message.answer(tr(lang, "DISCOUNT_APPLIED", code=code), parse_mode="HTML")
-    await _render_checkout_card(message, state, store_service, message.from_user.id, lang=lang)
+    await _render_checkout_card(
+        message, state, store_service, message.from_user.id, lang=lang, currency=currency
+    )
+
+
+@router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:direct_pay")
+async def cb_checkout_direct_pay(
+    query: CallbackQuery,
+    state: FSMContext,
+    wallet_service: WalletService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    (
+        card_num,
+        card_holder,
+        channel_id,
+        eur_rate,
+        usd_rate,
+    ) = await wallet_service.get_card_and_rates()
+    if not card_num or not channel_id:
+        await query.answer(tr(lang, "NO_PAYMENT_CONFIG"), show_alert=True)
+        return
+
+    data = await state.get_data()
+    shortfall = int(data.get("shortfall_toman", 0))
+    if shortfall <= 0:
+        await query.answer(tr(lang, "INTERNAL_ERROR"), show_alert=True)
+        return
+
+    amt_disp = format_currency_amount(shortfall, currency, eur_rate, usd_rate, lang=lang)
+    toman_equiv = f" ({shortfall:,} Toman)" if currency != "IRT" else ""
+    order_label = f"{bidi_isolate(data['ct_name'])} — {bidi_isolate(data['pkg_label'])}"
+    await state.set_state(StoreBuySG.waiting_direct_receipt)
+    text = tr(
+        lang,
+        "PROMPT_DIRECT_PAY_RECEIPT",
+        order_label=order_label,
+        amount_display=amt_disp,
+        toman_equiv=toman_equiv,
+        card_number=card_num,
+        card_holder=card_holder or tr(lang, "DEFAULT_ADMIN_NAME"),
+    )
+    await safe_edit_message(query, text=text, reply_markup=cancel_keyboard(lang=lang))
+    await query.answer()
+
+
+@router.message(StoreBuySG.waiting_direct_receipt)
+async def msg_direct_pay_receipt(
+    message: Message,
+    state: FSMContext,
+    wallet_service: WalletService,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+    lang: str = "fa",
+):
+    data = await state.get_data()
+    shortfall = int(data.get("shortfall_toman", 0))
+    if shortfall <= 0 or not message.from_user:
+        await state.clear()
+        return
+
+    if message.photo:
+        receipt_type = "photo"
+        file_id = message.photo[-1].file_id
+        receipt_text = message.caption
+    elif message.text:
+        receipt_type = "text"
+        file_id = None
+        receipt_text = message.text.strip()
+    else:
+        await message.answer(tr(lang, "INVALID_RECEIPT_INPUT"))
+        return
+
+    order_label = f"{data.get('ct_name', '')} — {data.get('pkg_label', '')}".strip(" —")
+    try:
+        receipt = await wallet_service.submit_receipt(
+            customer_tg_id=message.from_user.id,
+            amount_toman=shortfall,
+            expected_amount_toman=shortfall,
+            receipt_type=receipt_type,
+            receipt_file_id=file_id,
+            receipt_text=receipt_text,
+            order_mode=data.get("buy_mode"),
+            order_package_id=data.get("package_id"),
+            order_config_type_id=data.get("ct_id"),
+            order_volume_gb=data.get("volume_gb"),
+            order_discount_code=data.get("discount_code"),
+            order_label=order_label,
+        )
+    except ValueError as e:
+        await state.clear()
+        msg = (
+            tr(lang, "NO_PAYMENT_CONFIG")
+            if str(e) == "no_receipt_channel"
+            else tr(lang, "INTERNAL_ERROR")
+        )
+        await message.answer(
+            msg, reply_markup=customer_menu_keyboard(is_admin or is_super_admin, lang=lang)
+        )
+        return
+
+    await state.clear()
+    await message.answer(
+        tr(lang, "RECEIPT_SUBMITTED_OK", receipt_id=receipt.id),
+        reply_markup=customer_menu_keyboard(is_admin or is_super_admin, lang=lang),
+        parse_mode="HTML",
+    )
 
 
 @router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:confirm")

@@ -103,6 +103,8 @@ class CustomerRepository:
 
         from bot.ui.i18n import normalize_lang
 
+        init_lang = normalize_lang(language_code)
+        init_curr = "EUR" if init_lang == "de" else "IRT"
         customer = Customer(
             telegram_id=telegram_id,
             username=username,
@@ -110,7 +112,8 @@ class CustomerRepository:
             wallet_balance=0,
             referral_code=f"ref_{telegram_id}",
             referred_by_id=valid_referrer,
-            language=normalize_lang(language_code),
+            language=init_lang,
+            currency=init_curr,
         )
         self.session.add(customer)
         await self.session.flush()
@@ -123,6 +126,31 @@ class CustomerRepository:
         stmt = update(Customer).where(Customer.telegram_id == telegram_id).values(language=norm)
         await self.session.execute(stmt)
         return norm
+
+    async def set_currency(self, telegram_id: int, currency: str) -> str:
+        clean = currency.strip().upper()
+        if clean not in ("IRT", "EUR", "USD"):
+            clean = "IRT"
+        stmt = update(Customer).where(Customer.telegram_id == telegram_id).values(currency=clean)
+        await self.session.execute(stmt)
+        return clean
+
+    async def set_blocked(self, telegram_id: int, blocked: bool) -> bool:
+        stmt = (
+            update(Customer).where(Customer.telegram_id == telegram_id).values(is_blocked=blocked)
+        )
+        res = await self.session.execute(stmt)
+        return res.rowcount > 0
+
+    async def list_blocked(self, limit: int = 50) -> list[Customer]:
+        stmt = (
+            select(Customer)
+            .where(Customer.is_blocked.is_(True))
+            .order_by(Customer.last_seen_at.desc())
+            .limit(limit)
+        )
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
 
     async def count_referrals(self, referrer_id: int) -> int:
         stmt = select(func.count(Customer.telegram_id)).where(
@@ -457,13 +485,30 @@ class ReceiptRepository:
         receipt_type: str,
         receipt_file_id: str | None = None,
         receipt_text: str | None = None,
+        *,
+        expected_amount_toman: int | None = None,
+        order_mode: str | None = None,
+        order_package_id: int | None = None,
+        order_config_type_id: int | None = None,
+        order_volume_gb: float | None = None,
+        order_discount_code: str | None = None,
+        order_label: str | None = None,
     ) -> PaymentReceipt:
         receipt = PaymentReceipt(
             customer_tg_id=customer_tg_id,
             amount_toman=amount_toman,
+            expected_amount_toman=expected_amount_toman
+            if expected_amount_toman is not None
+            else amount_toman,
             receipt_type=receipt_type,
             receipt_file_id=receipt_file_id,
             receipt_text=receipt_text,
+            order_mode=order_mode,
+            order_package_id=order_package_id,
+            order_config_type_id=order_config_type_id,
+            order_volume_gb=order_volume_gb,
+            order_discount_code=order_discount_code,
+            order_label=order_label,
             status=ReceiptStatus.PENDING.value,
         )
         self.session.add(receipt)
@@ -489,7 +534,17 @@ class ReceiptRepository:
         new_status: str,
         reviewed_by: int,
         reject_reason: str | None = None,
+        approved_amount_toman: int | None = None,
     ) -> PaymentReceipt | None:
+
+        values: dict = {
+            "status": new_status,
+            "reviewed_by": reviewed_by,
+            "reviewed_at": utc_now(),
+            "reject_reason": reject_reason,
+        }
+        if approved_amount_toman is not None:
+            values["amount_toman"] = approved_amount_toman
 
         stmt = (
             update(PaymentReceipt)
@@ -497,12 +552,45 @@ class ReceiptRepository:
                 PaymentReceipt.id == receipt_id,
                 PaymentReceipt.status == ReceiptStatus.PENDING.value,
             )
-            .values(
-                status=new_status,
-                reviewed_by=reviewed_by,
-                reviewed_at=utc_now(),
-                reject_reason=reject_reason,
+            .values(**values)
+        )
+        res = await self.session.execute(stmt)
+        if res.rowcount == 0:
+            return None
+        return await self.get_by_id(receipt_id)
+
+    async def open_user_reply_window(
+        self, receipt_id: int, prompt_msg_id: int | None = None
+    ) -> int:
+        receipt = await self.get_by_id(receipt_id)
+        if not receipt:
+            raise ValueError("receipt_not_found")
+        receipt.user_can_reply = True
+        receipt.reply_round += 1
+        if prompt_msg_id is not None:
+            receipt.reply_prompt_msg_id = prompt_msg_id
+        await self.session.flush()
+        return receipt.reply_round
+
+    async def set_reply_prompt_msg_id(self, receipt_id: int, msg_id: int) -> None:
+        stmt = (
+            update(PaymentReceipt)
+            .where(PaymentReceipt.id == receipt_id)
+            .values(reply_prompt_msg_id=msg_id)
+        )
+        await self.session.execute(stmt)
+
+    async def consume_user_reply_window(
+        self, receipt_id: int, expected_round: int
+    ) -> PaymentReceipt | None:
+        stmt = (
+            update(PaymentReceipt)
+            .where(
+                PaymentReceipt.id == receipt_id,
+                PaymentReceipt.user_can_reply.is_(True),
+                PaymentReceipt.reply_round == expected_round,
             )
+            .values(user_can_reply=False)
         )
         res = await self.session.execute(stmt)
         if res.rowcount == 0:

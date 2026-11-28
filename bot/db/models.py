@@ -152,6 +152,8 @@ class BotSettings(Base):
     anti_spam_window_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     anti_spam_ban_seconds: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
     force_join_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    eur_rate_toman: Mapped[int] = mapped_column(BigInteger, default=70000, nullable=False)
+    usd_rate_toman: Mapped[int] = mapped_column(BigInteger, default=65000, nullable=False)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
@@ -173,6 +175,7 @@ class Customer(Base):
     referral_progress_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     active_referral_discount_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     language: Mapped[str] = mapped_column(String(8), default="fa", nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="IRT", nullable=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
@@ -400,9 +403,19 @@ class PaymentReceipt(Base):
         index=True,
     )
     amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expected_amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     receipt_type: Mapped[str] = mapped_column(String(16), nullable=False)
     receipt_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     receipt_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    order_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    order_package_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_config_type_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_volume_gb: Mapped[float | None] = mapped_column(Float, nullable=True)
+    order_discount_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    order_label: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    user_can_reply: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reply_round: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reply_prompt_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     channel_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(

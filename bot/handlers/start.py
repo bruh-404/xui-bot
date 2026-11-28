@@ -13,8 +13,10 @@ from bot.db.store_repository import (
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.campaigns import CampaignService, check_user_missing_chats
 from bot.services.discounts import DiscountService
+from bot.ui.formatters import CURRENCY_LABELS
 from bot.ui.i18n import localized_commands, tr
 from bot.ui.keyboards import (
+    currency_selector_keyboard,
     customer_menu_keyboard,
     force_join_keyboard,
     language_selector_keyboard,
@@ -145,11 +147,14 @@ async def cmd_language_menu(
     message: Message,
     state: FSMContext,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     await state.clear()
     await message.answer(
         text=tr(lang, "CHOOSE_LANG_PROMPT"),
-        reply_markup=language_selector_keyboard(current_lang=lang, lang=lang),
+        reply_markup=language_selector_keyboard(
+            current_lang=lang, lang=lang, current_currency=currency
+        ),
         parse_mode="HTML",
     )
 
@@ -159,12 +164,70 @@ async def cb_language_menu(
     query: CallbackQuery,
     state: FSMContext,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     await state.clear()
     await safe_edit_message(
         query,
         text=tr(lang, "CHOOSE_LANG_PROMPT"),
-        reply_markup=language_selector_keyboard(current_lang=lang, lang=lang),
+        reply_markup=language_selector_keyboard(
+            current_lang=lang, lang=lang, current_currency=currency
+        ),
+    )
+    await query.answer()
+
+
+@router.message(Command("currency"))
+async def cmd_currency_menu(
+    message: Message,
+    state: FSMContext,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    await state.clear()
+    await message.answer(
+        text=tr(lang, "CHOOSE_CURRENCY_PROMPT"),
+        reply_markup=currency_selector_keyboard(current_currency=currency, lang=lang),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "cust:currency")
+async def cb_currency_menu(
+    query: CallbackQuery,
+    state: FSMContext,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    await state.clear()
+    await safe_edit_message(
+        query,
+        text=tr(lang, "CHOOSE_CURRENCY_PROMPT"),
+        reply_markup=currency_selector_keyboard(current_currency=currency, lang=lang),
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("set_curr:"))
+async def cb_set_currency(
+    query: CallbackQuery,
+    state: FSMContext,
+    db_manager: DatabaseManager,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+    lang: str = "fa",
+):
+    await state.clear()
+    chosen = query.data.split(":")[1]
+    async with db_manager.session() as session:
+        new_curr = await CustomerRepository(session).set_currency(query.from_user.id, chosen)
+
+    label = CURRENCY_LABELS.get(new_curr, new_curr)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
+    await safe_edit_message(
+        query,
+        text=f"{tr(lang, 'CURRENCY_UPDATED', label=label)}\n\n{tr(lang, 'CUSTOMER_MENU_TITLE')}",
+        reply_markup=kb,
     )
     await query.answer()
 
@@ -180,7 +243,12 @@ async def cb_set_language(
     await state.clear()
     chosen = query.data.split(":")[1]
     async with db_manager.session() as session:
-        new_lang = await CustomerRepository(session).set_language(query.from_user.id, chosen)
+        cust_repo = CustomerRepository(session)
+        new_lang = await cust_repo.set_language(query.from_user.id, chosen)
+        if new_lang == "de":
+            await cust_repo.set_currency(query.from_user.id, "EUR")
+        elif new_lang == "fa":
+            await cust_repo.set_currency(query.from_user.id, "IRT")
 
     if query.bot:
         try:

@@ -84,6 +84,9 @@ class AdminStoreSG(StatesGroup):
     antispam_window = State()
     antispam_ban = State()
     fjoin_add_chat = State()
+    set_eur_rate = State()
+    set_usd_rate = State()
+    manual_ban_input = State()
 
     broadcast_msg = State()
 
@@ -1032,7 +1035,10 @@ async def cb_admin_users_filter(query: CallbackQuery, db_manager: DatabaseManage
             ]
         )
     buttons.append(
-        [InlineKeyboardButton(text="🔍 جستجوی کاربر", callback_data="user_search:start")]
+        [
+            InlineKeyboardButton(text="🔍 جستجوی کاربر", callback_data="user_search:start"),
+            InlineKeyboardButton(text="🚫 کاربران بن‌شده (آن‌بن)", callback_data="adm:banned_users"),
+        ]
     )
     buttons.append(
         [
@@ -1124,6 +1130,7 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
         f"📢 کانال رسید پرداخت: <code>{s.receipt_channel_id or 'تنظیم نشده'}</code>\n"
         f"💬 ادمین پشتیبانی (تماس با ادمین): {s.support_contacts or 'تنظیم نشده (آیدی ادمین مدیریت مخفی است)'}\n"
         f"📣 عضویت اجباری کانال/گروه: <b>{fjoin_fa}</b>\n"
+        f"💱 نرخ ارزها: <b>€1 = {s.eur_rate_toman:,} ت</b> | <b>$1 = {s.usd_rate_toman:,} ت</b>\n"
         f"🧪 محدودیت تست: <b>{scope_fa}</b> | بازه: <b>{cd_fa}</b>\n"
         f"🛡 ضداسپم: <b>{antispam_fa}</b>"
     )
@@ -1139,7 +1146,17 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
                 ),
                 InlineKeyboardButton(text="👋 پیام خوش‌آمدگویی", callback_data="adm:set_welcome"),
             ],
-            [InlineKeyboardButton(text="📣 عضویت اجباری کانال/گروه", callback_data="adm:fjoin")],
+            [
+                InlineKeyboardButton(text="📣 عضویت اجباری کانال/گروه", callback_data="adm:fjoin"),
+                InlineKeyboardButton(
+                    text="💱 نرخ ارز (EUR / USD)", callback_data="adm:currency_rates"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🚫 مدیریت بن / آن‌بن کاربران", callback_data="adm:banned_users"
+                )
+            ],
             [
                 InlineKeyboardButton(
                     text="🧪 محدودیت تست (مستقل/مشترک و دوره)",
@@ -3132,3 +3149,214 @@ async def cb_camp_finalize(query: CallbackQuery, state: FSMContext, db_manager: 
         reply_markup=_back_to_admin_kb("adm:campaigns"),
     )
     await query.answer()
+
+
+@router.callback_query(F.data == "adm:currency_rates")
+async def cb_currency_rates_menu(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    await state.clear()
+    async with db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+    text = (
+        "💱 <b>تنظیم نرخ تبدیل ارزها (نسبت به تومان)</b>\n\n"
+        f"🇪🇺 هر ۱ یورو (EUR): <b>{s.eur_rate_toman:,} تومان</b>\n"
+        f"🇺🇸 هر ۱ دلار (USD): <b>{s.usd_rate_toman:,} تومان</b>\n\n"
+        "<i>کاربران (از جمله کاربران آلمانی و انگلیسی) می‌توانند از بخش کیف پول یا دستور /currency واحد پول خود را به یورو، دلار یا تومان تغییر دهند.</i>"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🇪🇺 تغییر نرخ یورو (EUR)", callback_data="adm:set_eur"),
+                InlineKeyboardButton(text="🇺🇸 تغییر نرخ دلار (USD)", callback_data="adm:set_usd"),
+            ],
+            [
+                InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:store_settings"),
+                InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
+            ],
+        ]
+    )
+    await safe_edit_message(query, text=text, reply_markup=kb)
+    await query.answer()
+
+
+@router.callback_query(F.data == "adm:set_eur")
+async def cb_set_eur_start(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminStoreSG.set_eur_rate)
+    await safe_edit_message(
+        query,
+        text="🇪🇺 قیمت هر <b>۱ یورو (EUR)</b> به تومان را وارد کنید (مثلاً <code>75000</code>):",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:currency_rates")]
+            ]
+        ),
+    )
+    await query.answer()
+
+
+@router.message(AdminStoreSG.set_eur_rate)
+async def msg_set_eur_rate(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit() or int(raw) < 1000:
+        await message.answer("⚠️ لطفاً یک عدد صحیح معتبر (حداقل ۱۰۰۰ تومان) وارد کنید.")
+        return
+    await state.clear()
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(eur_rate_toman=int(raw))
+    await message.answer(
+        f"✅ نرخ ۱ یورو روی <b>{int(raw):,} تومان</b> ذخیره شد.",
+        reply_markup=_back_to_admin_kb("adm:currency_rates"),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "adm:set_usd")
+async def cb_set_usd_start(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminStoreSG.set_usd_rate)
+    await safe_edit_message(
+        query,
+        text="🇺🇸 قیمت هر <b>۱ دلار (USD)</b> به تومان را وارد کنید (مثلاً <code>68000</code>):",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:currency_rates")]
+            ]
+        ),
+    )
+    await query.answer()
+
+
+@router.message(AdminStoreSG.set_usd_rate)
+async def msg_set_usd_rate(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit() or int(raw) < 1000:
+        await message.answer("⚠️ لطفاً یک عدد صحیح معتبر (حداقل ۱۰۰۰ تومان) وارد کنید.")
+        return
+    await state.clear()
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(usd_rate_toman=int(raw))
+    await message.answer(
+        f"✅ نرخ ۱ دلار روی <b>{int(raw):,} تومان</b> ذخیره شد.",
+        reply_markup=_back_to_admin_kb("adm:currency_rates"),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "adm:banned_users")
+async def cb_banned_users_menu(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    await state.clear()
+    async with db_manager.session() as session:
+        blocked = await CustomerRepository(session).list_blocked(limit=50)
+
+    lines = [
+        f"🚫 <b>مدیریت کاربران بن‌شده ({len(blocked)} نفر)</b>\n",
+        "روی دکمهٔ «✅ آن‌بن» کنار هر کاربر کلیک کنید تا دسترسی او به ربات مجدداً باز شود:",
+    ]
+    rows: list[list[InlineKeyboardButton]] = []
+    for u in blocked[:20]:
+        u_tag = f" (@{u.username})" if u.username else ""
+        lines.append(f"• <b>{u.full_name}</b>{u_tag} — <code>{u.telegram_id}</code>")
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✅ آن‌بن: {u.full_name}{u_tag}",
+                    callback_data=f"adm:unban:{u.telegram_id}",
+                )
+            ]
+        )
+    if not blocked:
+        lines.append("\n<i>در حال حاضر هیچ کاربری بن نیست.</i>")
+
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="➕ بن یا آن‌بن دستی با آیدی / یوزرنیم", callback_data="adm:manual_ban"
+            )
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:store_settings"),
+            InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
+        ]
+    )
+    await safe_edit_message(
+        query, text="\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:unban:"))
+async def cb_unban_user(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    tg_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        await CustomerRepository(session).set_blocked(tg_id, False)
+    await query.answer("✅ کاربر با موفقیت آن‌بن شد.", show_alert=True)
+    await cb_banned_users_menu(query, state, db_manager)
+
+
+@router.callback_query(F.data == "adm:manual_ban")
+async def cb_manual_ban_start(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminStoreSG.manual_ban_input)
+    await safe_edit_message(
+        query,
+        text=(
+            "🚫 <b>بن / آن‌بن دستی کاربر</b>\n\n"
+            "آیدی عددی تلگرام یا <code>@username</code> کاربر را ارسال کنید (اگر بن باشد آن‌بن می‌شود و اگر آزاد باشد بن می‌شود):"
+        ),
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:banned_users")]
+            ]
+        ),
+    )
+    await query.answer()
+
+
+@router.message(AdminStoreSG.manual_ban_input)
+async def msg_manual_ban_input(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    from bot.db.repository import AdminRepository
+
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    async with db_manager.session() as session:
+        cust_repo = CustomerRepository(session)
+        cust = (
+            await cust_repo.get_by_id(int(raw))
+            if raw.isdigit()
+            else await cust_repo.get_by_username(raw)
+        )
+        if not cust:
+            await message.answer("⚠️ کاربری با این آیدی یا یوزرنیم در دیتابیس یافت نشد.")
+            return
+        adm = await AdminRepository(session).get_by_id(cust.telegram_id)
+        if adm and adm.is_active:
+            await message.answer("⛔ امکان بن کردن ادمین وجود ندارد.")
+            return
+        new_state = not cust.is_blocked
+        await cust_repo.set_blocked(cust.telegram_id, new_state)
+        name = cust.full_name
+        tg_id = cust.telegram_id
+
+    await state.clear()
+    status_msg = "🚫 بن شد" if new_state else "✅ آن‌بن شد"
+    await message.answer(
+        f"کاربر <b>{name}</b> (<code>{tg_id}</code>) با موفقیت {status_msg}.",
+        reply_markup=_back_to_admin_kb("adm:banned_users"),
+        parse_mode="HTML",
+    )

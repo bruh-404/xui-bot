@@ -92,8 +92,14 @@ class AuthMiddleware(BaseMiddleware):
                 if customer is not None
                 else normalize_lang(init_lc)
             )
+            currency = (
+                customer.currency
+                if customer is not None and getattr(customer, "currency", None)
+                else ("EUR" if lang == "de" else "IRT")
+            )
             data["customer"] = customer
             data["lang"] = lang
+            data["currency"] = currency
 
             if not is_admin:
                 from bot.db.store_repository import BotSettingsRepository
@@ -124,9 +130,11 @@ class AuthMiddleware(BaseMiddleware):
                 if settings.force_join_enabled:
                     bypass_fjoin = False
                     if isinstance(event, CallbackQuery) and event.data:
-                        if event.data in ("fjoin:check", "cust:lang") or event.data.startswith(
-                            "set_lang:"
-                        ):
+                        if event.data in (
+                            "fjoin:check",
+                            "cust:lang",
+                            "cust:currency",
+                        ) or event.data.startswith(("set_lang:", "set_curr:")):
                             bypass_fjoin = True
                     if not bypass_fjoin:
                         req_rows = await RequiredChannelRepository(session).list_all(

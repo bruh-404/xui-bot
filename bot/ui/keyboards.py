@@ -4,11 +4,25 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.db.models import BotUser, UserStatus
 from bot.ui import texts_fa
-from bot.ui.formatters import format_date_localized, format_vol_short, rtl_join, to_persian_digits
+from bot.ui.formatters import (
+    CURRENCY_LABELS,
+    SUPPORTED_CURRENCIES,
+    bidi_isolate,
+    dir_mark,
+    format_currency_amount,
+    format_date_localized,
+    format_vol_short,
+    ltr_isolate,
+    rtl_isolate,
+    rtl_join,
+    to_persian_digits,
+)
 from bot.ui.i18n import LANG_LABELS, SUPPORTED_LANGS, section_label, tr
 
 
-def language_selector_keyboard(current_lang: str = "fa", lang: str = "fa") -> InlineKeyboardMarkup:
+def language_selector_keyboard(
+    current_lang: str = "fa", lang: str = "fa", current_currency: str = "IRT"
+) -> InlineKeyboardMarkup:
     rows = []
     for code in SUPPORTED_LANGS:
         mark = "✅ " if code == current_lang else ""
@@ -20,7 +34,38 @@ def language_selector_keyboard(current_lang: str = "fa", lang: str = "fa") -> In
                 )
             ]
         )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_CURRENCY", curr=current_currency),
+                callback_data="cust:currency",
+            )
+        ]
+    )
     rows.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def currency_selector_keyboard(
+    current_currency: str = "IRT", lang: str = "fa"
+) -> InlineKeyboardMarkup:
+    rows = []
+    for code in SUPPORTED_CURRENCIES:
+        mark = "✅ " if code == current_currency else ""
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{dir_mark(lang)}{mark}{CURRENCY_LABELS[code]}",
+                    callback_data=f"set_curr:{code}",
+                )
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:wallet"),
+            InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu"),
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -541,38 +586,65 @@ def customer_menu_keyboard(is_super_admin: bool = False, lang: str = "fa") -> In
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def wallet_menu_keyboard(lang: str = "fa") -> InlineKeyboardMarkup:
+def wallet_menu_keyboard(lang: str = "fa", currency: str = "IRT") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=tr(lang, "BTN_WALLET_TOPUP"), callback_data="wallet:topup")],
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_CURRENCY", curr=currency),
+                    callback_data="cust:currency",
+                )
+            ],
             [InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")],
         ]
     )
 
 
-def wallet_amounts_keyboard(lang: str = "fa") -> InlineKeyboardMarkup:
-    t_unit = "Toman" if lang != "fa" else "تومان"
-    labels = (
-        ("100,000", "200,000", "500,000", "1,000,000")
-        if lang != "fa"
-        else ("۱۰۰,۰۰۰", "۲۰۰,۰۰۰", "۵۰۰,۰۰۰", "۱,۰۰۰,۰۰۰")
-    )
+def wallet_amounts_keyboard(
+    lang: str = "fa",
+    currency: str = "IRT",
+    eur_rate: int = 70000,
+    usd_rate: int = 65000,
+) -> InlineKeyboardMarkup:
+    curr = (currency or "IRT").upper()
+    if curr == "EUR":
+        presets = [(f"€{v}", int(round(v * max(1, eur_rate)))) for v in (2, 5, 10, 20)]
+    elif curr == "USD":
+        presets = [(f"${v}", int(round(v * max(1, usd_rate)))) for v in (2, 5, 10, 20)]
+    else:
+        t_unit = "تومان" if lang == "fa" else "Toman"
+        nums = (
+            ("۱۰۰,۰۰۰", "۲۰۰,۰۰۰", "۵۰۰,۰۰۰", "۱,۰۰۰,۰۰۰")
+            if lang == "fa"
+            else ("100,000", "200,000", "500,000", "1,000,000")
+        )
+        presets = [
+            (f"{nums[0]} {t_unit}", 100000),
+            (f"{nums[1]} {t_unit}", 200000),
+            (f"{nums[2]} {t_unit}", 500000),
+            (f"{nums[3]} {t_unit}", 1000000),
+        ]
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=f"{labels[0]} {t_unit}", callback_data="topup_amt:100000"
+                    text=f"{dir_mark(lang)}{presets[0][0]}",
+                    callback_data=f"topup_amt:{presets[0][1]}",
                 ),
                 InlineKeyboardButton(
-                    text=f"{labels[1]} {t_unit}", callback_data="topup_amt:200000"
+                    text=f"{dir_mark(lang)}{presets[1][0]}",
+                    callback_data=f"topup_amt:{presets[1][1]}",
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    text=f"{labels[2]} {t_unit}", callback_data="topup_amt:500000"
+                    text=f"{dir_mark(lang)}{presets[2][0]}",
+                    callback_data=f"topup_amt:{presets[2][1]}",
                 ),
                 InlineKeyboardButton(
-                    text=f"{labels[3]} {t_unit}", callback_data="topup_amt:1000000"
+                    text=f"{dir_mark(lang)}{presets[3][0]}",
+                    callback_data=f"topup_amt:{presets[3][1]}",
                 ),
             ],
             [InlineKeyboardButton(text=tr(lang, "BTN_CANCEL"), callback_data="nav:cancel")],
@@ -584,13 +656,25 @@ def buy_config_types_keyboard(config_types: list, lang: str = "fa") -> InlineKey
     buttons = []
     for ct in config_types:
         buttons.append(
-            [InlineKeyboardButton(text=f"🔹 {ct.name}", callback_data=f"buy_ct:{ct.id}")]
+            [
+                InlineKeyboardButton(
+                    text=f"{dir_mark(lang)}🔹 {bidi_isolate(ct.name)}",
+                    callback_data=f"buy_ct:{ct.id}",
+                )
+            ]
         )
     buttons.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def buy_packages_keyboard(config_type, packages: list, lang: str = "fa") -> InlineKeyboardMarkup:
+def buy_packages_keyboard(
+    config_type,
+    packages: list,
+    lang: str = "fa",
+    currency: str = "IRT",
+    eur_rate: int = 70000,
+    usd_rate: int = 65000,
+) -> InlineKeyboardMarkup:
     buttons = []
     for pkg in packages:
         vol_txt = format_vol_short(pkg.volume_gb, lang=lang)
@@ -602,23 +686,40 @@ def buy_packages_keyboard(config_type, packages: list, lang: str = "fa") -> Inli
             )
         else:
             lim_txt = ""
+        price_txt = format_currency_amount(
+            pkg.price_toman,
+            currency=currency,
+            eur_rate=eur_rate,
+            usd_rate=usd_rate,
+            lang=lang,
+            short=True,
+        )
         if lang == "fa":
             days_txt = f"{to_persian_digits(pkg.duration_days)} روز"
-            price_txt = f"{to_persian_digits(f'{pkg.price_toman:,}')} ت"
-            meta = rtl_join([vol_txt, lim_txt, days_txt], lang=lang, sep=" • ")
-            label = f"\u200f📦 {pkg.name} ({meta}) — {price_txt}"
+            meta = rtl_isolate(rtl_join([vol_txt, lim_txt, days_txt], lang="fa", sep=" • "))
+            label = f"\u200f📦 {bidi_isolate(pkg.name)} ({meta}) — {price_txt}"
         else:
             days_txt = tr(lang, "DAYS_UNIT", days=pkg.duration_days)
-            meta = rtl_join([vol_txt, lim_txt, days_txt], lang=lang, sep=" • ")
-            label = f"📦 {pkg.name} ({meta}) — {pkg.price_toman:,} T"
+            meta_parts = [p for p in (vol_txt, lim_txt, days_txt) if p]
+            meta = ltr_isolate(" • ".join(meta_parts))
+            label = f"\u200e📦 {bidi_isolate(pkg.name)} ({meta}) — {price_txt}"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"buy_pkg:{pkg.id}")])
 
     if config_type.allow_custom_gb and config_type.price_per_gb > 0:
+        gb_price = format_currency_amount(
+            config_type.price_per_gb,
+            currency=currency,
+            eur_rate=eur_rate,
+            usd_rate=usd_rate,
+            lang=lang,
+            short=True,
+        )
         if lang == "fa":
-            p_fa = to_persian_digits(f"{config_type.price_per_gb:,}")
-            custom_lbl = f"\u200f✏️ خرید حجم دلخواه (گیگی {p_fa} تومان)"
+            custom_lbl = f"\u200f✏️ خرید حجم دلخواه (گیگی {gb_price})"
+        elif lang == "de":
+            custom_lbl = f"\u200e✏️ Wunsch-Traffic ({gb_price}/GB)"
         else:
-            custom_lbl = tr(lang, "CUSTOM_GB_BTN", price=config_type.price_per_gb)
+            custom_lbl = f"\u200e✏️ Custom Traffic ({gb_price}/GB)"
         buttons.append(
             [
                 InlineKeyboardButton(
@@ -638,7 +739,10 @@ def buy_packages_keyboard(config_type, packages: list, lang: str = "fa") -> Inli
 
 
 def checkout_confirm_keyboard(
-    has_code: bool = False, can_afford: bool = True, lang: str = "fa"
+    has_code: bool = False,
+    can_afford: bool = True,
+    lang: str = "fa",
+    shortfall_display: str | None = None,
 ) -> InlineKeyboardMarkup:
     buttons = []
     if can_afford:
@@ -650,6 +754,15 @@ def checkout_confirm_keyboard(
             ]
         )
     else:
+        if shortfall_display:
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"{dir_mark(lang)}{tr(lang, 'BTN_DIRECT_PAY', amount=shortfall_display)}",
+                        callback_data="checkout:direct_pay",
+                    )
+                ]
+            )
         buttons.append(
             [InlineKeyboardButton(text=tr(lang, "BTN_WALLET_TOPUP"), callback_data="wallet:topup")]
         )
@@ -676,19 +789,23 @@ def my_packages_keyboard(subs: list, lang: str = "fa") -> InlineKeyboardMarkup:
             icon = "🔴"
         tag = (
             " [Trial]"
-            if (getattr(s, "is_test", False) and lang != "fa")
-            else (" [تست]" if getattr(s, "is_test", False) else "")
+            if (getattr(s, "is_test", False) and lang == "en")
+            else (
+                " [Test]"
+                if (getattr(s, "is_test", False) and lang == "de")
+                else (" [تست]" if getattr(s, "is_test", False) else "")
+            )
         )
         vol_txt = (
             "∞"
             if s.total_bytes == 0
             else format_vol_short(round(s.total_bytes / (1024**3), 1), lang=lang)
         )
-        prefix_mark = "\u200f" if lang == "fa" else ""
+        vol_iso = rtl_isolate(vol_txt) if lang == "fa" else ltr_isolate(vol_txt)
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f"{prefix_mark}{icon} {s.name}{tag} ({vol_txt})",
+                    text=f"{dir_mark(lang)}{icon} {bidi_isolate(s.name)}{tag} ({vol_iso})",
                     callback_data=f"mypkg:view:{s.id}",
                 )
             ]
@@ -727,13 +844,13 @@ def test_config_types_keyboard(config_types: list, lang: str = "fa") -> InlineKe
         vol_txt = format_vol_short(ct.test_volume_gb, lang=lang)
         if lang == "fa":
             hours_txt = f"{to_persian_digits(ct.test_duration_hours)} ساعت"
-            meta = rtl_join([vol_txt, hours_txt], lang=lang, sep=" • ")
-            label = f"\u200f🧪 تست {ct.name} ({meta})"
+            meta = rtl_isolate(rtl_join([vol_txt, hours_txt], lang="fa", sep=" • "))
+            label = f"\u200f🧪 تست {bidi_isolate(ct.name)} ({meta})"
         else:
             hours_txt = tr(lang, "HOURS_UNIT", hours=ct.test_duration_hours)
-            meta = rtl_join([vol_txt, hours_txt], lang=lang, sep=" • ")
+            meta = ltr_isolate(f"{vol_txt} • {hours_txt}")
             prefix = "🧪 Trial" if lang == "en" else "🧪 Test"
-            label = f"{prefix} {ct.name} ({meta})"
+            label = f"\u200e{prefix} {bidi_isolate(ct.name)} ({meta})"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"claim_test:{ct.id}")])
     buttons.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)

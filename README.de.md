@@ -28,11 +28,11 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 
 ## Hauptfunktionen
 
-### 1. Mehrsprachige Storefront (EN / FA / DE) & Toman-Wallet
-- **Dreispachige Bot-Oberfläche (`English · فارسی · Deutsch`):** Automatische Spracherkennung beim ersten `/start` sowie direkter Sprachumschalter über `/lang` oder den Menü-Button **`🌐 Sprache`** — übersetzt Menüs, Buttons, Checkout, Benachrichtigungen, Datumsformate und das Admin-Panel.
-- Automatische Speicherung jedes Nutzers bei `/start` in SQLite, sodass der Administrator jederzeit Rundsendungen (`text`, `photo`, `video`, `document`) an alle Nutzer verschicken kann.
-- Integriertes Toman-Wallet mit vom Administrator konfigurierbarer Bankkarte für Überweisungen.
-- Foto- oder Textbelege werden automatisch an einen Verifizierungskanal mit Inline-Buttons für `Accept` und `Reject` weitergeleitet.
+### 1. Mehrsprachige Storefront (EN / FA / DE), Mehrwährung & Beleg-Moderation
+- **Dreisprachige Oberfläche mit vollständiger Unicode-Bidi-Isolation:** Automatische Spracherkennung beim `/start` und Wechsel über `/lang`; strikte Bidi-Isolierung (`LRI`/`FSI`/`RLI`) verhindert jede Zahlen- oder Textverschiebung bei gemischten persischen/lateinischen Paketnamen.
+- **Mehrwährungsunterstützung (`EUR € · USD $ · IRT`):** Deutsche Nutzer erhalten standardmäßig Euro (`€`) und können jederzeit über `/currency`, Wallet oder Spracheinstellungen die Währung wechseln; der Admin konfiguriert die Wechselkurse direkt im Bot.
+- **Direktzahlung beim Checkout & freie Wallet-Aufladung:** Reicht das Guthaben aus, wird automatisch abgebucht; andernfalls zeigt der Checkout direkt den exakten Differenzbetrag zur Überweisung an (inkl. automatischer Aktivierung nach Freigabe). Zudem können Nutzer beliebige Wunschbeträge aufladen.
+- **5-Button-Belegprüfung & Ban/Unban-Verwaltung:** Belege im Prüfungskanal enthalten `@username`, Sollbetrag und 5 Buttons: **`✅ Accept`**, **`❌ Reject`**, **`💬 Reply`** (Anti-Spam-Einmalantwort: der Nutzer kann nur einmal antworten, bis der Admin erneut schreibt), **`✏️ Preis anpassen`** (schreibt den tatsächlich überwiesenen Betrag direkt dem Wallet gut) sowie **`🚫 Nutzer sperren (Ban)`** — ergänzt durch ein **Entsperr-Panel (Unban)** im Admin-Bereich.
 - Bereich `Meine Pakete` mit Restvolumen (oder Unbegrenzt-Status), Restlaufzeit, Subscription-Link, einzelnen Config-Links und QR-Codes.
 
 ### 2. Dynamische Config-Typen, Paket-Editor & Test-Accounts

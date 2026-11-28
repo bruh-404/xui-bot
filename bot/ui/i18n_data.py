@@ -7,6 +7,7 @@ TRANSLATIONS_FA_EXTRA: dict[str, str] = {
     "CMD_DESC_START": "شروع و منوی فروشگاه",
     "CMD_DESC_MENU": "نمایش منوی اصلی",
     "CMD_DESC_LANG": "تغییر زبان ربات (فارسی / EN / DE)",
+    "CMD_DESC_CURRENCY": "تغییر واحد پول (تومان / یورو / دلار)",
     "CMD_DESC_ADMIN": "ورود به پنل مدیریت (ویژه ادمین)",
     "BTN_PREV": "◀️ قبلی",
     "BTN_NEXT": "بعدی ▶️",
@@ -109,6 +110,60 @@ TRANSLATIONS_FA_EXTRA: dict[str, str] = {
     "CAMP_CLAIM_BTN": "🎁 دریافت جایزه: {name}",
     "CAMP_CHECK_REF_BTN": "🔍 بررسی دعوت کانال‌ها: {name}",
     "CAMP_REF_PROGRESS_ALERT": "📊 پیشرفت فعلی شما در «{name}»: {progress} از {threshold} نفر",
+    "BTN_CURRENCY": "💱 واحد پول ({curr})",
+    "CHOOSE_CURRENCY_PROMPT": "💱 <b>انتخاب واحد پول نمایش قیمت‌ها</b>\nواحد پول مورد نظر خود را انتخاب کنید:",
+    "CURRENCY_UPDATED": "✅ واحد پول شما به <b>{label}</b> تغییر یافت.",
+    "BTN_DIRECT_PAY": "💳 پرداخت مستقیم ({amount})",
+    "PROMPT_DIRECT_PAY_RECEIPT": (
+        "💳 <b>پرداخت مستقیم سفارش</b>\n\n"
+        "📦 سفارش: <b>{order_label}</b>\n"
+        "💰 مبلغ قابل واریز: <b>{amount_display}</b>{toman_equiv}\n\n"
+        "💳 شماره کارت: <code>{card_number}</code>\n"
+        "👤 به نام: <b>{card_holder}</b>\n\n"
+        "📸 پس از واریز، <b>عکس رسید</b> یا <b>متن شماره پیگیری</b> را همینجا ارسال کنید تا پس از تأیید ادمین، سرویس شما به‌صورت خودکار فعال و ارسال شود:"
+    ),
+    "WALLET_CARD_CUSTOM": (
+        "👛 <b>کیف پول من</b>\n\n"
+        "💰 موجودی فعلی: <b>{balance_display}</b>\n"
+        "💱 واحد پول فعال: <b>{currency_label}</b>\n\n"
+        "برای خرید سرویس یا شارژ دلخواه از دکمه‌های زیر استفاده کنید:"
+    ),
+    "PROMPT_TOPUP_CUSTOM_CURR": (
+        "💳 <b>شارژ کیف پول ({currency_label})</b>\n\n"
+        "یکی از مبالغ زیر را انتخاب کنید یا <b>مبلغ دلخواه</b> خود را به عدد وارد کنید ({example}):"
+    ),
+    "PROMPT_SEND_RECEIPT_CURR": (
+        "💳 لطفاً مبلغ <b>{amount_display}</b>{toman_equiv} را به شماره کارت زیر واریز کنید:\n\n"
+        "💳 شماره کارت: <code>{card_number}</code>\n"
+        "👤 به نام: <b>{card_holder}</b>\n\n"
+        "📸 سپس <b>عکس رسید</b> یا <b>متن رسید / شماره پیگیری</b> را همینجا ارسال نمایید:"
+    ),
+    "INVALID_TOPUP_CURR": "⚠️ لطفاً یک مبلغ معتبر به عدد وارد کنید ({example}).",
+    "RECEIPT_ADMIN_MSG_TO_USER": "💬 <b>پیام ادمین دربارهٔ رسید #{receipt_id}:</b>\n\n{text}",
+    "BTN_USER_REPLY_RECEIPT": "↩️ پاسخ به ادمین (یک‌بار)",
+    "PROMPT_USER_RECEIPT_REPLY": "✏️ پاسخ خود را دربارهٔ رسید <b>#{receipt_id}</b> ارسال کنید (متن یا عکس — پس از ارسال، تا پاسخ بعدی ادمین امکان ارسال مجدد نیست):",
+    "USER_RECEIPT_REPLY_SENT": "✅ پاسخ شما دربارهٔ رسید <b>#{receipt_id}</b> برای ادمین ارسال شد.",
+    "USER_RECEIPT_REPLY_USED": "⚠️ شما قبلاً به این پیام پاسخ داده‌اید. تا زمان پاسخ مجدد ادمین امکان ارسال مجدد وجود ندارد.",
+    "RECEIPT_PRICE_ADJUSTED_USER": (
+        "✅ <b>رسید پرداخت شما (#{receipt_id}) با مبلغ اصلاح‌شده تأیید شد!</b>\n\n"
+        "💰 مبلغ واریز‌شده به کیف پول: <b>{amount_display}</b>\n"
+        "👛 موجودی فعلی کیف پول: <b>{balance_display}</b>"
+    ),
+    "DIRECT_ORDER_AUTO_DELIVERED": "🎉 پرداخت شما تأیید شد و سفارش به‌صورت خودکار فعال گردید!",
+    "DIRECT_ORDER_CREDITED_MANUAL": "✅ مبلغ به کیف پول شما واریز شد؛ اما در فعال‌سازی خودکار خطا رخ داد ({err}). موجودی در کیف پول شما محفوظ است و می‌توانید مجدداً از منوی خرید اقدام کنید.",
+    "CHECKOUT_SUMMARY_CURR": (
+        "🧾 <b>پیش‌فاکتور خرید</b>\n\n"
+        "🔹 نوع کانفیگ: <b>{ct_name}</b>\n"
+        "📦 بسته: <b>{pkg_label}</b>\n"
+        "💵 مبلغ کل: <b>{gross_display}</b>\n"
+        "{discount_line}"
+        "✅ قابل پرداخت: <b>{final_display}</b>\n"
+        "👛 موجودی کیف پول: <b>{wallet_display}</b>{shortfall_line}\n\n"
+        "{action_hint}"
+    ),
+    "CHECKOUT_HINT_WALLET": "آیا پرداخت از کیف پول را تأیید می‌کنید؟",
+    "CHECKOUT_HINT_DIRECT": "موجودی کیف پول کافی نیست؛ می‌توانید مابه‌التفاوت را مستقیماً کارت‌به‌کارت واریز کرده و رسید بفرستید:",
+    "CHECKOUT_SHORTFALL_LINE": "\n💳 مبلغ مورد نیاز برای واریز: <b>{shortfall_display}</b>",
     "DC_NOTIFY_MSG": "{reason} اختصاصی برای شما ایجاد شد:\n\n🎟 کد تخفیف: <code>{code}</code>\n💰 اعتبار: <b>{label}</b>\n\nاین کد فقط روی حساب کاربری شما قابل استفاده است.",
     "DC_NOTIFY_LOCK_NOTE": "\n💡 توجه: جایزهٔ دعوت بعدی پس از استفاده از همین کد برای شما فعال می‌شود.",
     "PROMOS_HEADER": "🎁 <b>تخفیف‌ها و جشنواره‌های فعال:</b>\n",
@@ -158,6 +213,7 @@ TRANSLATIONS_EN: dict[str, str] = {
     "CMD_DESC_START": "Start & open store menu",
     "CMD_DESC_MENU": "Show main menu",
     "CMD_DESC_LANG": "Change bot language (EN / FA / DE)",
+    "CMD_DESC_CURRENCY": "Change currency (IRT / EUR / USD)",
     "CMD_DESC_ADMIN": "Open admin panel (Admins only)",
     "BTN_PREV": "◀️ Prev",
     "BTN_NEXT": "Next ▶️",
@@ -258,10 +314,10 @@ TRANSLATIONS_EN: dict[str, str] = {
     "NO_PAYMENT_CONFIG": "⚠️ Bank card or receipt verification channel is not configured yet. Please contact support.",
     "BUY_CHOOSE_CONFIG_TYPE": "🛒 <b>Buy Service</b>\nSelect your desired connection type:",
     "NO_ACTIVE_CONFIG_TYPES": "⚠️ No active service categories are currently available.",
-    "BUY_CHOOSE_PACKAGE": "📦 <b>{ct_name} Plans:</b>\nPick a plan below or customize your traffic:",
+    "BUY_CHOOSE_PACKAGE": "\u200e📦 <b>{ct_name} Plans:</b>\nPick a plan below or customize your traffic:",
     "PROMPT_CUSTOM_GB": (
-        "✏️ <b>Custom Traffic Order ({ct_name})</b>\n\n"
-        "💵 Price per GB: <b>{price_per_gb:,} Toman</b>\n"
+        "\u200e✏️ <b>Custom Traffic Order ({ct_name})</b>\n\n"
+        "💵 Price per GB: <b>{price_per_gb}</b>\n"
         "⏳ Duration: <b>{days} days</b>\n"
         "💡 Allowed range: <b>{min_gb:g}</b> to <b>{max_gb:g} GB</b>\n\n"
         "Enter your desired traffic in GB (e.g. 25):"
@@ -382,6 +438,60 @@ TRANSLATIONS_EN: dict[str, str] = {
     "CAMP_CLAIM_BTN": "🎁 Claim Reward: {name}",
     "CAMP_CHECK_REF_BTN": "🔍 Check Channel Invites: {name}",
     "CAMP_REF_PROGRESS_ALERT": "📊 Progress in «{name}»: {progress} / {threshold}",
+    "BTN_CURRENCY": "💱 Currency ({curr})",
+    "CHOOSE_CURRENCY_PROMPT": "💱 <b>Select Display Currency</b>\nChoose your preferred currency below:",
+    "CURRENCY_UPDATED": "✅ Currency changed to <b>{label}</b>.",
+    "BTN_DIRECT_PAY": "💳 Pay Directly ({amount})",
+    "PROMPT_DIRECT_PAY_RECEIPT": (
+        "\u200e💳 <b>Direct Order Payment</b>\n\n"
+        "📦 Order: <b>{order_label}</b>\n"
+        "💰 Amount Due: <b>{amount_display}</b>{toman_equiv}\n\n"
+        "💳 Card / Account: <code>{card_number}</code>\n"
+        "👤 Account Holder: <b>{card_holder}</b>\n\n"
+        "📸 After transferring, send your <b>receipt photo</b> or <b>reference text</b> right here. Once approved, your service activates automatically:"
+    ),
+    "WALLET_CARD_CUSTOM": (
+        "\u200e👛 <b>My Wallet</b>\n\n"
+        "💰 Current Balance: <b>{balance_display}</b>\n"
+        "💱 Currency: <b>{currency_label}</b>\n\n"
+        "Top up any custom amount or change your display currency below:"
+    ),
+    "PROMPT_TOPUP_CUSTOM_CURR": (
+        "\u200e💳 <b>Wallet Top-Up ({currency_label})</b>\n\n"
+        "Pick a preset amount or type your own <b>custom amount</b> ({example}):"
+    ),
+    "PROMPT_SEND_RECEIPT_CURR": (
+        "\u200e💳 Please transfer <b>{amount_display}</b>{toman_equiv} to:\n\n"
+        "💳 Card / Account: <code>{card_number}</code>\n"
+        "👤 Account Holder: <b>{card_holder}</b>\n\n"
+        "📸 Then send your <b>receipt photo</b> or <b>transaction text</b> right here:"
+    ),
+    "INVALID_TOPUP_CURR": "⚠️ Please enter a valid amount ({example}).",
+    "RECEIPT_ADMIN_MSG_TO_USER": "\u200e💬 <b>Admin Message Regarding Receipt #{receipt_id}:</b>\n\n{text}",
+    "BTN_USER_REPLY_RECEIPT": "↩️ Reply to Admin (1x)",
+    "PROMPT_USER_RECEIPT_REPLY": "\u200e✏️ Send your reply for receipt <b>#{receipt_id}</b> (text or photo — one reply allowed until admin responds again):",
+    "USER_RECEIPT_REPLY_SENT": "✅ Your reply for receipt <b>#{receipt_id}</b> was sent to the admin.",
+    "USER_RECEIPT_REPLY_USED": "⚠️ You already replied to this message. Please wait for the admin to respond again.",
+    "RECEIPT_PRICE_ADJUSTED_USER": (
+        "\u200e✅ <b>Your receipt (#{receipt_id}) was approved with an adjusted amount!</b>\n\n"
+        "💰 Credited to Wallet: <b>{amount_display}</b>\n"
+        "👛 New Wallet Balance: <b>{balance_display}</b>"
+    ),
+    "DIRECT_ORDER_AUTO_DELIVERED": "🎉 Payment approved! Your service has been activated automatically.",
+    "DIRECT_ORDER_CREDITED_MANUAL": "✅ Credited to your wallet, but auto-provisioning hit an error ({err}). Your funds are safe in your wallet — you can confirm your order again.",
+    "CHECKOUT_SUMMARY_CURR": (
+        "\u200e🧾 <b>Order Checkout</b>\n\n"
+        "🔹 Config Type: <b>{ct_name}</b>\n"
+        "📦 Plan: <b>{pkg_label}</b>\n"
+        "💵 Subtotal: <b>{gross_display}</b>\n"
+        "{discount_line}"
+        "✅ Total Payable: <b>{final_display}</b>\n"
+        "👛 Wallet Balance: <b>{wallet_display}</b>{shortfall_line}\n\n"
+        "{action_hint}"
+    ),
+    "CHECKOUT_HINT_WALLET": "Do you confirm paying from your wallet?",
+    "CHECKOUT_HINT_DIRECT": "Wallet balance is insufficient — you can pay the remaining amount directly and send your receipt:",
+    "CHECKOUT_SHORTFALL_LINE": "\n💳 Amount to Transfer: <b>{shortfall_display}</b>",
     "DC_NOTIFY_MSG": "{reason} has been issued to your account:\n\n🎟 Promo Code: <code>{code}</code>\n💰 Benefit: <b>{label}</b>\n\nThis code is valid exclusively on your account.",
     "DC_NOTIFY_LOCK_NOTE": "\n💡 Note: Your next referral milestone reward unlocks after you redeem this code.",
     "PROMOS_HEADER": "🎁 <b>Active Promotions & Offers:</b>\n",
@@ -464,6 +574,7 @@ TRANSLATIONS_DE: dict[str, str] = {
     "CMD_DESC_START": "Starten & Shop-Menü öffnen",
     "CMD_DESC_MENU": "Hauptmenü anzeigen",
     "CMD_DESC_LANG": "Sprache ändern (DE / EN / FA)",
+    "CMD_DESC_CURRENCY": "Währung wählen (EUR / USD / IRT)",
     "CMD_DESC_ADMIN": "Admin-Bereich öffnen",
     "BTN_PREV": "◀️ Zurück",
     "BTN_NEXT": "Weiter ▶️",
@@ -564,10 +675,10 @@ TRANSLATIONS_DE: dict[str, str] = {
     "NO_PAYMENT_CONFIG": "⚠️ Bankkarte oder Verifizierungskanal ist noch nicht konfiguriert. Bitte kontaktieren Sie den Support.",
     "BUY_CHOOSE_CONFIG_TYPE": "🛒 <b>Dienst kaufen</b>\nWählen Sie die gewünschte Verbindungsart:",
     "NO_ACTIVE_CONFIG_TYPES": "⚠️ Derzeit sind keine aktiven Kategorien verfügbar.",
-    "BUY_CHOOSE_PACKAGE": "📦 <b>Tarife für {ct_name}:</b>\nWählen Sie ein Paket oder eigenes Datenvolumen:",
+    "BUY_CHOOSE_PACKAGE": "\u200e📦 <b>Tarife für {ct_name}:</b>\nWählen Sie ein Paket oder eigenes Datenvolumen:",
     "PROMPT_CUSTOM_GB": (
-        "✏️ <b>Wunsch-Traffic ({ct_name})</b>\n\n"
-        "💵 Preis pro GB: <b>{price_per_gb:,} Toman</b>\n"
+        "\u200e✏️ <b>Wunsch-Traffic ({ct_name})</b>\n\n"
+        "💵 Preis pro GB: <b>{price_per_gb}</b>\n"
         "⏳ Laufzeit: <b>{days} Tage</b>\n"
         "💡 Zulässig: <b>{min_gb:g}</b> bis <b>{max_gb:g} GB</b>\n\n"
         "Geben Sie Ihr gewünschtes Volumen in GB ein (z. B. 25):"
@@ -688,6 +799,60 @@ TRANSLATIONS_DE: dict[str, str] = {
     "CAMP_CLAIM_BTN": "🎁 Bonus abholen: {name}",
     "CAMP_CHECK_REF_BTN": "🔍 Kanal-Einladungen prüfen: {name}",
     "CAMP_REF_PROGRESS_ALERT": "📊 Fortschritt in «{name}»: {progress} / {threshold}",
+    "BTN_CURRENCY": "💱 Währung ({curr})",
+    "CHOOSE_CURRENCY_PROMPT": "💱 <b>Währung wählen</b>\nWählen Sie Ihre bevorzugte Währung für alle Preise:",
+    "CURRENCY_UPDATED": "✅ Ihre Währung wurde auf <b>{label}</b> geändert.",
+    "BTN_DIRECT_PAY": "💳 Direkt bezahlen ({amount})",
+    "PROMPT_DIRECT_PAY_RECEIPT": (
+        "\u200e💳 <b>Direktzahlung für Bestellung</b>\n\n"
+        "📦 Bestellung: <b>{order_label}</b>\n"
+        "💰 Zu überweisen: <b>{amount_display}</b>{toman_equiv}\n\n"
+        "💳 Karte / Konto: <code>{card_number}</code>\n"
+        "👤 Inhaber: <b>{card_holder}</b>\n\n"
+        "📸 Senden Sie nach der Überweisung das <b>Belegfoto</b> oder die <b>Referenznummer</b> hierher. Nach Prüfung wird Ihr Paket automatisch aktiviert:"
+    ),
+    "WALLET_CARD_CUSTOM": (
+        "\u200e👛 <b>Mein Guthaben</b>\n\n"
+        "💰 Aktuelles Guthaben: <b>{balance_display}</b>\n"
+        "💱 Währung: <b>{currency_label}</b>\n\n"
+        "Laden Sie einen beliebigen Betrag auf oder wechseln Sie Ihre Währung:"
+    ),
+    "PROMPT_TOPUP_CUSTOM_CURR": (
+        "\u200e💳 <b>Guthaben aufladen ({currency_label})</b>\n\n"
+        "Wählen Sie einen Betrag oder geben Sie Ihren <b>Wunschbetrag</b> ein ({example}):"
+    ),
+    "PROMPT_SEND_RECEIPT_CURR": (
+        "\u200e💳 Bitte überweisen Sie <b>{amount_display}</b>{toman_equiv} an:\n\n"
+        "💳 Karte / Konto: <code>{card_number}</code>\n"
+        "👤 Inhaber: <b>{card_holder}</b>\n\n"
+        "📸 Senden Sie danach das <b>Belegfoto</b> oder den <b>Überweisungstext</b> direkt hierher:"
+    ),
+    "INVALID_TOPUP_CURR": "⚠️ Bitte geben Sie einen gültigen Betrag ein ({example}).",
+    "RECEIPT_ADMIN_MSG_TO_USER": "\u200e💬 <b>Nachricht vom Admin zu Beleg #{receipt_id}:</b>\n\n{text}",
+    "BTN_USER_REPLY_RECEIPT": "↩️ Antworten (1x)",
+    "PROMPT_USER_RECEIPT_REPLY": "\u200e✏️ Senden Sie Ihre Antwort zu Beleg <b>#{receipt_id}</b> (Text oder Foto — eine Antwort möglich, bis der Admin erneut schreibt):",
+    "USER_RECEIPT_REPLY_SENT": "✅ Ihre Antwort zu Beleg <b>#{receipt_id}</b> wurde an den Admin gesendet.",
+    "USER_RECEIPT_REPLY_USED": "⚠️ Sie haben bereits geantwortet. Bitte warten Sie auf eine neue Nachricht vom Admin.",
+    "RECEIPT_PRICE_ADJUSTED_USER": (
+        "\u200e✅ <b>Ihr Beleg (#{receipt_id}) wurde mit angepasstem Betrag bestätigt!</b>\n\n"
+        "💰 Gutgeschrieben: <b>{amount_display}</b>\n"
+        "👛 Neues Guthaben: <b>{balance_display}</b>"
+    ),
+    "DIRECT_ORDER_AUTO_DELIVERED": "🎉 Zahlung bestätigt! Ihr Paket wurde automatisch aktiviert.",
+    "DIRECT_ORDER_CREDITED_MANUAL": "✅ Guthaben wurde gutgeschrieben, aber die automatische Aktivierung schlug fehl ({err}). Ihr Guthaben bleibt erhalten.",
+    "CHECKOUT_SUMMARY_CURR": (
+        "\u200e🧾 <b>Bestellübersicht</b>\n\n"
+        "🔹 Config-Typ: <b>{ct_name}</b>\n"
+        "📦 Paket: <b>{pkg_label}</b>\n"
+        "💵 Gesamtbetrag: <b>{gross_display}</b>\n"
+        "{discount_line}"
+        "✅ Zu zahlen: <b>{final_display}</b>\n"
+        "👛 Ihr Guthaben: <b>{wallet_display}</b>{shortfall_line}\n\n"
+        "{action_hint}"
+    ),
+    "CHECKOUT_HINT_WALLET": "Möchten Sie die Zahlung vom Guthaben bestätigen?",
+    "CHECKOUT_HINT_DIRECT": "Ihr Guthaben reicht nicht aus — Sie können den Differenzbetrag direkt überweisen und den Beleg senden:",
+    "CHECKOUT_SHORTFALL_LINE": "\n💳 Zu überweisender Betrag: <b>{shortfall_display}</b>",
     "DC_NOTIFY_MSG": "{reason} wurde für Ihr Konto erstellt:\n\n🎟 Code: <code>{code}</code>\n💰 Vorteil: <b>{label}</b>\n\nDieser Code gilt ausschließlich für Ihr Konto.",
     "DC_NOTIFY_LOCK_NOTE": "\n💡 Hinweis: Der nächste Empfehlungsbonus wird nach Einlösung dieses Codes freigeschaltet.",
     "PROMOS_HEADER": "🎁 <b>Aktive Aktionen & Angebote:</b>\n",

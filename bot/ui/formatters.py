@@ -5,6 +5,91 @@ import jdatetime
 BYTES_PER_GB = 1024**3
 PERSIAN_DIGITS_MAP = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
+CURRENCY_LABELS: dict[str, str] = {
+    "IRT": "🇮🇷 تومان (IRT)",
+    "EUR": "🇪🇺 Euro (€)",
+    "USD": "🇺🇸 US Dollar ($)",
+}
+SUPPORTED_CURRENCIES: tuple[str, ...] = ("IRT", "EUR", "USD")
+
+
+def bidi_isolate(text: str) -> str:
+    return f"\u2068{text}\u2069"
+
+
+def ltr_isolate(text: str) -> str:
+    return f"\u2066{text}\u2069"
+
+
+def rtl_isolate(text: str) -> str:
+    return f"\u2067{text}\u2069"
+
+
+def dir_mark(lang: str = "fa") -> str:
+    return "\u200f" if lang == "fa" else "\u200e"
+
+
+def normalize_currency(curr: str | None) -> str:
+    val = (curr or "IRT").strip().upper()
+    return val if val in SUPPORTED_CURRENCIES else "IRT"
+
+
+def format_currency_amount(
+    amount_toman: int,
+    currency: str = "IRT",
+    eur_rate: int = 70000,
+    usd_rate: int = 65000,
+    lang: str = "fa",
+    short: bool = False,
+) -> str:
+    curr = normalize_currency(currency)
+    if curr == "EUR" and eur_rate > 0:
+        return ltr_isolate(f"€{amount_toman / eur_rate:,.2f}")
+    if curr == "USD" and usd_rate > 0:
+        return ltr_isolate(f"${amount_toman / usd_rate:,.2f}")
+    if lang == "fa":
+        unit = "ت" if short else "تومان"
+        return rtl_isolate(f"{to_persian_digits(f'{amount_toman:,}')} {unit}")
+    unit = "T" if short else "Toman"
+    return ltr_isolate(f"{amount_toman:,} {unit}")
+
+
+def parse_user_amount_to_toman(
+    raw: str,
+    currency: str = "IRT",
+    eur_rate: int = 70000,
+    usd_rate: int = 65000,
+) -> int | None:
+    clean = (
+        raw.strip()
+        .replace(" ", "")
+        .replace("€", "")
+        .replace("$", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    curr = normalize_currency(currency)
+    if "," in clean and "." in clean:
+        clean = clean.replace(",", "")
+    elif curr != "IRT":
+        clean = clean.replace(",", ".")
+    else:
+        clean = clean.replace(",", "")
+
+    if curr == "IRT":
+        if not clean.isdigit():
+            return None
+        val = int(clean)
+        return val if val >= 1000 else None
+    try:
+        val_f = float(clean)
+    except ValueError:
+        return None
+    if val_f <= 0:
+        return None
+    rate = eur_rate if curr == "EUR" else usd_rate
+    toman = int(round(val_f * max(1, rate)))
+    return toman if toman >= 1000 else None
+
 
 def to_persian_digits(val: str | int | float) -> str:
 

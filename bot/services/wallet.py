@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.db.models import PaymentReceipt, ReceiptStatus, WalletTxType
-from bot.db.repository import AuditLogRepository
+from bot.db.repository import AdminRepository, AuditLogRepository
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import (
     BotSettingsRepository,
@@ -12,6 +12,8 @@ from bot.db.store_repository import (
     ReceiptRepository,
     WalletRepository,
 )
+from bot.ui.formatters import format_currency_amount
+from bot.ui.i18n import tr
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -19,17 +21,42 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def receipt_review_keyboard(receipt_id: int) -> InlineKeyboardMarkup:
+def receipt_review_keyboard(
+    receipt_id: int, customer_tg_id: int | None = None
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text="✅ Accept (تأیید)", callback_data=f"rcpt:accept:{receipt_id}"
+            ),
+            InlineKeyboardButton(text="❌ Reject (رد)", callback_data=f"rcpt:reject:{receipt_id}"),
+        ],
+        [
+            InlineKeyboardButton(text="💬 Reply (پاسخ)", callback_data=f"rcpt:reply:{receipt_id}"),
+            InlineKeyboardButton(
+                text="✏️ تغییر قیمت", callback_data=f"rcpt:edit_price:{receipt_id}"
+            ),
+        ],
+    ]
+    if customer_tg_id is not None:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🚫 بن کاربر (Ban)",
+                    callback_data=f"rcpt:ban:{receipt_id}:{customer_tg_id}",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
+
+def receipt_resolved_keyboard(receipt_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="✅ Accept (تأیید)", callback_data=f"rcpt:accept:{receipt_id}"
-                ),
-                InlineKeyboardButton(
-                    text="❌ Reject (رد)", callback_data=f"rcpt:reject:{receipt_id}"
-                ),
+                    text="💬 Reply (پاسخ به کاربر)", callback_data=f"rcpt:reply:{receipt_id}"
+                )
             ]
         ]
     )
@@ -47,10 +74,24 @@ class WalletService:
         self.campaign_service = campaign_service
 
     async def get_card_info(self) -> tuple[str | None, str | None, int | None]:
-
         async with self.db_manager.session() as session:
             s = await BotSettingsRepository(session).get()
             return s.card_number, s.card_holder_name, s.receipt_channel_id
+
+    async def get_card_and_rates(self) -> tuple[str | None, str | None, int | None, int, int]:
+        async with self.db_manager.session() as session:
+            s = await BotSettingsRepository(session).get()
+            return (
+                s.card_number,
+                s.card_holder_name,
+                s.receipt_channel_id,
+                s.eur_rate_toman,
+                s.usd_rate_toman,
+            )
+
+    async def get_receipt(self, receipt_id: int) -> PaymentReceipt | None:
+        async with self.db_manager.session() as session:
+            return await ReceiptRepository(session).get_by_id(receipt_id)
 
     async def submit_receipt(
         self,
@@ -59,10 +100,20 @@ class WalletService:
         receipt_type: str,
         receipt_file_id: str | None = None,
         receipt_text: str | None = None,
+        *,
+        expected_amount_toman: int | None = None,
+        order_mode: str | None = None,
+        order_package_id: int | None = None,
+        order_config_type_id: int | None = None,
+        order_volume_gb: float | None = None,
+        order_discount_code: str | None = None,
+        order_label: str | None = None,
     ) -> PaymentReceipt:
 
         if amount_toman <= 0:
             raise ValueError("invalid_amount")
+
+        exp_amt = expected_amount_toman if expected_amount_toman is not None else amount_toman
 
         async with self.db_manager.session() as session:
             settings = await BotSettingsRepository(session).get()
@@ -77,31 +128,55 @@ class WalletService:
             receipt = await rec_repo.create(
                 customer_tg_id=customer_tg_id,
                 amount_toman=amount_toman,
+                expected_amount_toman=exp_amt,
                 receipt_type=receipt_type,
                 receipt_file_id=receipt_file_id,
                 receipt_text=receipt_text,
+                order_mode=order_mode,
+                order_package_id=order_package_id,
+                order_config_type_id=order_config_type_id,
+                order_volume_gb=order_volume_gb,
+                order_discount_code=order_discount_code,
+                order_label=order_label,
             )
             channel_id = settings.receipt_channel_id
             cust_name = cust.full_name
             cust_username = f"@{cust.username}" if cust.username else "بدون یوزرنیم"
+            cust_curr = cust.currency or "IRT"
+            cust_bal = cust.wallet_balance
+            eur_rate = settings.eur_rate_toman
+            usd_rate = settings.usd_rate_toman
 
+        title_line = (
+            f"🛒 <b>رسید خرید مستقیم سرویس</b> (#{receipt.id})"
+            if order_mode
+            else f"💳 <b>رسید جدید شارژ کیف پول</b> (#{receipt.id})"
+        )
+        curr_note = ""
+        if cust_curr != "IRT":
+            disp = format_currency_amount(exp_amt, cust_curr, eur_rate, usd_rate, lang="en")
+            curr_note = f" ({disp})"
+
+        order_line = f"\n📦 سفارش: <b>{order_label}</b>" if order_label else ""
         caption = (
-            f"💳 <b>رسید جدید شارژ کیف پول</b> (#{receipt.id})\n\n"
+            f"{title_line}\n\n"
             f"👤 کاربر: <b>{cust_name}</b> ({cust_username})\n"
-            f"🆔 آیدی عددی: <code>{customer_tg_id}</code>\n"
-            f"💰 مبلغ درخواستی: <b>{amount_toman:,} تومان</b>\n"
+            f"🆔 آیدی عددی: <code>{customer_tg_id}</code>"
+            f"{order_line}\n"
+            f"💰 مبلغ مورد انتظار واریز: <b>{exp_amt:,} تومان</b>{curr_note}\n"
+            f"👛 موجودی فعلی کیف پول: <b>{cust_bal:,} تومان</b>\n"
             f"📊 وضعیت: ⏳ در انتظار بررسی"
         )
-        if receipt_type == "text" and receipt_text:
-            caption += f"\n\n📝 <b>متن رسید:</b>\n<code>{receipt_text}</code>"
+        if receipt_text:
+            caption += f"\n\n📝 <b>توضیح/متن رسید کاربر:</b>\n<code>{receipt_text[:900]}</code>"
 
         if self.bot and channel_id:
-            kb = receipt_review_keyboard(receipt.id)
+            kb = receipt_review_keyboard(receipt.id, customer_tg_id=customer_tg_id)
             if receipt_type == "photo" and receipt_file_id:
                 sent = await self.bot.send_photo(
                     chat_id=channel_id,
                     photo=receipt_file_id,
-                    caption=caption,
+                    caption=caption[:1024],
                     reply_markup=kb,
                     parse_mode="HTML",
                 )
@@ -124,56 +199,86 @@ class WalletService:
         self,
         receipt_id: int,
         reviewer_id: int,
+        override_amount_toman: int | None = None,
+        notify_customer: bool = True,
     ) -> tuple[bool, int, PaymentReceipt | None]:
+
+        if override_amount_toman is not None and override_amount_toman <= 0:
+            return False, 0, None
 
         async with self.db_manager.session() as session:
             rec_repo = ReceiptRepository(session)
             cust_repo = CustomerRepository(session)
             wal_repo = WalletRepository(session)
             audit_repo = AuditLogRepository(session)
+            settings = await BotSettingsRepository(session).get()
 
             receipt = await rec_repo.resolve_if_pending(
                 receipt_id=receipt_id,
                 new_status=ReceiptStatus.APPROVED.value,
                 reviewed_by=reviewer_id,
+                approved_amount_toman=override_amount_toman,
             )
             if not receipt:
                 return False, 0, None
 
-            new_balance = await cust_repo.credit_wallet(
-                receipt.customer_tg_id, receipt.amount_toman
+            credited = receipt.amount_toman
+            new_balance = await cust_repo.credit_wallet(receipt.customer_tg_id, credited)
+            desc = (
+                f"شارژ با مبلغ اصلاح‌شده (رسید #{receipt.id})"
+                if override_amount_toman is not None
+                else f"شارژ کارت‌به‌کارت (رسید #{receipt.id})"
             )
             await wal_repo.add_transaction(
                 customer_tg_id=receipt.customer_tg_id,
                 tx_type=WalletTxType.TOPUP.value,
-                amount_toman=receipt.amount_toman,
-                gross_amount_toman=receipt.amount_toman,
+                amount_toman=credited,
+                gross_amount_toman=credited,
                 receipt_id=receipt.id,
-                description=f"شارژ کارت‌به‌کارت (رسید #{receipt.id})",
+                description=desc,
             )
             await audit_repo.log(
                 admin_id=reviewer_id,
-                action="APPROVE_RECEIPT",
+                action="APPROVE_RECEIPT_ADJUSTED"
+                if override_amount_toman is not None
+                else "APPROVE_RECEIPT",
                 target=f"receipt:{receipt.id}",
-                details=f"User {receipt.customer_tg_id} credited {receipt.amount_toman} Toman",
+                details=f"User {receipt.customer_tg_id} credited {credited} Toman",
             )
 
             cust_target = await cust_repo.get_by_id(receipt.customer_tg_id)
             cust_lang = cust_target.language if cust_target else "fa"
+            cust_curr = cust_target.currency if cust_target else "IRT"
+            eur_rate = settings.eur_rate_toman
+            usd_rate = settings.usd_rate_toman
 
-        if self.bot:
-            from bot.ui.i18n import tr
-
+        if self.bot and notify_customer:
             try:
-                await self.bot.send_message(
-                    chat_id=receipt.customer_tg_id,
-                    text=tr(
+                if override_amount_toman is not None:
+                    amt_disp = format_currency_amount(
+                        credited, cust_curr, eur_rate, usd_rate, lang=cust_lang
+                    )
+                    bal_disp = format_currency_amount(
+                        new_balance, cust_curr, eur_rate, usd_rate, lang=cust_lang
+                    )
+                    msg_txt = tr(
+                        cust_lang,
+                        "RECEIPT_PRICE_ADJUSTED_USER",
+                        receipt_id=receipt.id,
+                        amount_display=amt_disp,
+                        balance_display=bal_disp,
+                    )
+                else:
+                    msg_txt = tr(
                         cust_lang,
                         "RECEIPT_APPROVED_USER",
                         receipt_id=receipt.id,
-                        amount=receipt.amount_toman,
+                        amount=credited,
                         balance=new_balance,
-                    ),
+                    )
+                await self.bot.send_message(
+                    chat_id=receipt.customer_tg_id,
+                    text=msg_txt,
                     parse_mode="HTML",
                 )
             except Exception as e:
@@ -186,7 +291,7 @@ class WalletService:
         if self.campaign_service:
             try:
                 await self.campaign_service.trigger_referral_first_topup(
-                    receipt.customer_tg_id, receipt.amount_toman
+                    receipt.customer_tg_id, credited
                 )
             except Exception as e:
                 logger.warning("Campaign trigger_referral_first_topup failed: %s", e)
@@ -225,8 +330,6 @@ class WalletService:
             )
 
         if self.bot:
-            from bot.ui.i18n import tr
-
             try:
                 await self.bot.send_message(
                     chat_id=receipt.customer_tg_id,
@@ -247,3 +350,163 @@ class WalletService:
                 )
 
         return True, receipt
+
+    async def send_admin_reply_to_user(
+        self,
+        receipt_id: int,
+        admin_id: int,
+        text: str | None = None,
+        photo_file_id: str | None = None,
+    ) -> tuple[bool, str]:
+        async with self.db_manager.session() as session:
+            rec_repo = ReceiptRepository(session)
+            receipt = await rec_repo.get_by_id(receipt_id)
+            if not receipt:
+                return False, "رسید یافت نشد."
+            cust = await CustomerRepository(session).get_by_id(receipt.customer_tg_id)
+            cust_lang = cust.language if cust else "fa"
+            reply_round = await rec_repo.open_user_reply_window(receipt_id)
+            target_tg_id = receipt.customer_tg_id
+
+        if not self.bot:
+            return True, ""
+
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text=tr(cust_lang, "BTN_USER_REPLY_RECEIPT"),
+                        callback_data=f"rcpt_ureply:{receipt_id}:{reply_round}",
+                    )
+                ]
+            ]
+        )
+        body = tr(cust_lang, "RECEIPT_ADMIN_MSG_TO_USER", receipt_id=receipt_id, text=text or "")
+        try:
+            if photo_file_id:
+                sent = await self.bot.send_photo(
+                    chat_id=target_tg_id,
+                    photo=photo_file_id,
+                    caption=body[:1024],
+                    reply_markup=kb,
+                    parse_mode="HTML",
+                )
+            else:
+                sent = await self.bot.send_message(
+                    chat_id=target_tg_id,
+                    text=body,
+                    reply_markup=kb,
+                    parse_mode="HTML",
+                )
+        except Exception as e:
+            logger.warning("Failed sending admin reply to %s: %s", target_tg_id, e)
+            return False, f"ارسال به کاربر ناموفق بود: {e}"
+
+        async with self.db_manager.session() as session:
+            await ReceiptRepository(session).set_reply_prompt_msg_id(receipt_id, sent.message_id)
+            await AuditLogRepository(session).log(
+                admin_id=admin_id,
+                action="RECEIPT_ADMIN_REPLY",
+                target=f"receipt:{receipt_id}",
+                details=f"Replied to user {target_tg_id} (round {reply_round})",
+            )
+        return True, ""
+
+    async def submit_user_reply_to_channel(
+        self,
+        receipt_id: int,
+        reply_round: int,
+        user_tg_id: int,
+        text: str | None = None,
+        photo_file_id: str | None = None,
+    ) -> tuple[bool, str]:
+        async with self.db_manager.session() as session:
+            rec_repo = ReceiptRepository(session)
+            receipt = await rec_repo.consume_user_reply_window(receipt_id, reply_round)
+            if not receipt or receipt.customer_tg_id != user_tg_id:
+                return False, "already_used"
+            cust = await CustomerRepository(session).get_by_id(user_tg_id)
+            settings = await BotSettingsRepository(session).get()
+            channel_id = receipt.channel_id or settings.receipt_channel_id
+            orig_msg_id = receipt.channel_message_id
+            prompt_msg_id = receipt.reply_prompt_msg_id
+            cust_name = cust.full_name if cust else str(user_tg_id)
+            cust_username = f"@{cust.username}" if (cust and cust.username) else "بدون یوزرنیم"
+
+        if self.bot and prompt_msg_id:
+            try:
+                await self.bot.edit_message_reply_markup(
+                    chat_id=user_tg_id, message_id=prompt_msg_id, reply_markup=None
+                )
+            except Exception:
+                pass
+
+        if self.bot and channel_id:
+            kb = receipt_resolved_keyboard(receipt_id)
+            header = (
+                f"📩 <b>پاسخ کاربر دربارهٔ رسید #{receipt_id}</b>\n"
+                f"👤 کاربر: <b>{cust_name}</b> ({cust_username}) [<code>{user_tg_id}</code>]"
+            )
+            full_text = f"{header}\n\n💬 {text}" if text else header
+            try:
+                if photo_file_id:
+                    await self.bot.send_photo(
+                        chat_id=channel_id,
+                        photo=photo_file_id,
+                        caption=full_text[:1024],
+                        reply_markup=kb,
+                        reply_to_message_id=orig_msg_id,
+                        parse_mode="HTML",
+                    )
+                else:
+                    await self.bot.send_message(
+                        chat_id=channel_id,
+                        text=full_text,
+                        reply_markup=kb,
+                        reply_to_message_id=orig_msg_id,
+                        parse_mode="HTML",
+                    )
+            except Exception:
+                if photo_file_id:
+                    await self.bot.send_photo(
+                        chat_id=channel_id,
+                        photo=photo_file_id,
+                        caption=full_text[:1024],
+                        reply_markup=kb,
+                        parse_mode="HTML",
+                    )
+                else:
+                    await self.bot.send_message(
+                        chat_id=channel_id,
+                        text=full_text,
+                        reply_markup=kb,
+                        parse_mode="HTML",
+                    )
+        return True, ""
+
+    async def ban_customer_from_receipt(
+        self,
+        receipt_id: int,
+        customer_tg_id: int,
+        admin_id: int,
+    ) -> tuple[bool, str]:
+        async with self.db_manager.session() as session:
+            adm = await AdminRepository(session).get_by_id(customer_tg_id)
+            if adm and adm.is_active:
+                return False, "⛔ امکان بن کردن ادمین وجود ندارد."
+            ok = await CustomerRepository(session).set_blocked(customer_tg_id, True)
+            if not ok:
+                return False, "⚠️ کاربر یافت نشد."
+            await ReceiptRepository(session).resolve_if_pending(
+                receipt_id=receipt_id,
+                new_status=ReceiptStatus.REJECTED.value,
+                reviewed_by=admin_id,
+                reject_reason="کاربر توسط ادمین بن شد.",
+            )
+            await AuditLogRepository(session).log(
+                admin_id=admin_id,
+                action="BAN_CUSTOMER",
+                target=f"customer:{customer_tg_id}",
+                details=f"Banned from receipt #{receipt_id}",
+            )
+        return True, ""
