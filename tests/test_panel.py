@@ -427,3 +427,43 @@ def test_generate_client_link(sample_inbound, sample_client_data):
     assert "security=reality" in link
     assert "pbk=pubkey123" in link
     assert "sni=yahoo.com" in link
+
+
+@pytest.mark.asyncio
+async def test_login_sends_csrf_token_and_inbound_accepts_dict_settings():
+    csrf_seen_on_login: list[str] = []
+
+    def strict_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/csrf-token":
+            return httpx.Response(200, json={"success": True, "obj": "pre-login-csrf"})
+        if request.url.path == "/login":
+            csrf_header = request.headers.get("X-CSRF-Token", "")
+            csrf_seen_on_login.append(csrf_header)
+            if csrf_header != "pre-login-csrf":
+                return httpx.Response(403, json={"success": False, "msg": "Missing CSRF"})
+            return httpx.Response(200, json={"success": True, "msg": "OK"})
+        return httpx.Response(404)
+
+    client = PanelClient(
+        base_url="http://mockpanel.local",
+        username="admin",
+        password="secret",
+    )
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(strict_handler))
+    assert await client.login() is True
+    assert csrf_seen_on_login == ["pre-login-csrf"]
+    await client.close()
+
+    ib = Inbound.model_validate(
+        {
+            "id": 2,
+            "port": 443,
+            "protocol": "vless",
+            "settings": {"clients": [{"id": "u1", "email": "e1"}]},
+            "streamSettings": {"network": "tcp", "security": "tls"},
+            "clientStats": None,
+        }
+    )
+    assert json.loads(ib.settings)["clients"][0]["email"] == "e1"
+    assert json.loads(ib.stream_settings)["security"] == "tls"
+    assert ib.client_stats == []

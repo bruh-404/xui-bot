@@ -72,6 +72,7 @@ class PanelClient:
     async def login(self) -> bool:
 
         client = await self._get_client()
+        await self.refresh_csrf_token()
         login_url = self._resolve_url("/login")
         payload = {
             "username": self.username,
@@ -82,6 +83,8 @@ class PanelClient:
             "X-Requested-With": "XMLHttpRequest",
             "User-Agent": "Sanaei-Telegram-Bot/1.0",
         }
+        if self.csrf_token:
+            headers["X-CSRF-Token"] = self.csrf_token
 
         try:
             resp = await client.post(login_url, json=payload, headers=headers)
@@ -163,7 +166,7 @@ class PanelClient:
         except httpx.TimeoutException as e:
             raise PanelUnavailable(f"Request to {path} timed out") from e
 
-        if (resp.status_code in (401, 404)) and not is_retry and not self._api_token:
+        if (resp.status_code in (401, 403, 404)) and not is_retry and not self._api_token:
             logger.info(
                 "Session expired or unauthorized (%s), attempting relogin...", resp.status_code
             )

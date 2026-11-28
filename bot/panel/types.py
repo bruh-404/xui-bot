@@ -1,4 +1,7 @@
-from pydantic import BaseModel, ConfigDict, Field
+import json
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ClientData(BaseModel):
@@ -49,6 +52,22 @@ class Inbound(BaseModel):
     stream_settings: str = Field(default="{}", alias="streamSettings")
     tag: str = ""
     client_stats: list[ClientStat] = Field(default_factory=list, alias="clientStats")
+
+    @field_validator("settings", "stream_settings", mode="before")
+    @classmethod
+    def _coerce_json_string(cls, value: Any) -> str:
+        if isinstance(value, (dict, list)):
+            return json.dumps(value)
+        if value is None:
+            return "{}"
+        return str(value)
+
+    @field_validator("client_stats", mode="before")
+    @classmethod
+    def _coerce_client_stats(cls, value: Any) -> list[Any]:
+        if value is None:
+            return []
+        return value
 
 
 class ClientTraffic(BaseModel):
