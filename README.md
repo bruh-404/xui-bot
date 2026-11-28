@@ -28,7 +28,8 @@ This project is a standalone management, storefront, and automation client built
 
 ## Key Features
 
-### 1. Customer Storefront & Toman Wallet
+### 1. Customer Storefront, Multi-Language UI & Wallet
+- **Trilingual Bot UI (`English · فارسی · Deutsch`):** Automatically detects each user's initial Telegram language (`en`, `fa`, `de`) on `/start` and includes an interactive **`🌐 Language`** switcher (`/lang` or main menu button) that persists the user's preferred language and localizes menus, buttons, checkout, alerts, dates, and admin panels.
 - Automatically registers users on `/start` and saves their Telegram profile so the admin can broadcast messages to all users at any time.
 - Integrated wallet system in Toman with card-to-card bank instructions configured from admin settings.
 - Photo or text payment receipts are forwarded to a dedicated verification channel with inline `Accept` and `Reject` moderation buttons.
@@ -104,6 +105,8 @@ xui-bot/
 │   │   └── wallet.py
 │   └── ui/
 │       ├── formatters.py
+│       ├── i18n.py
+│       ├── i18n_data.py
 │       ├── keyboards.py
 │       ├── qr.py
 │       └── texts_fa.py

@@ -1,15 +1,19 @@
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import BotCommandScopeChat, CallbackQuery, Message
 
 from bot.db.models import ReferralMode
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import BotSettingsRepository, CustomerRepository
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.discounts import DiscountService
-from bot.ui import texts_fa
-from bot.ui.keyboards import customer_menu_keyboard, store_admin_dashboard_keyboard
+from bot.ui.i18n import localized_commands, tr
+from bot.ui.keyboards import (
+    customer_menu_keyboard,
+    language_selector_keyboard,
+    store_admin_dashboard_keyboard,
+)
 
 router = Router(name="start_router")
 
@@ -46,6 +50,8 @@ async def cmd_start_menu(
         return
 
     referred_by_id = _extract_referrer_id(message.text)
+    raw_lc = getattr(tg_user, "language_code", None)
+    init_lc = raw_lc if isinstance(raw_lc, str) else None
 
     async with db_manager.session() as session:
         cust_repo = CustomerRepository(session)
@@ -54,23 +60,85 @@ async def cmd_start_menu(
             username=tg_user.username,
             full_name=tg_user.full_name or str(tg_user.id),
             referred_by_id=referred_by_id,
+            language_code=init_lc,
         )
         settings = await BotSettingsRepository(session).get()
         custom_welcome = settings.welcome_message
 
+    lang = customer.language
     if is_new and customer.referred_by_id:
         await discount_service.handle_referral_trigger(tg_user.id, ReferralMode.SIGNUP.value)
 
-    promos_text = await discount_service.build_active_promos_summary(tg_user.id)
+    promos_text = await discount_service.build_active_promos_summary(tg_user.id, lang=lang)
     base_welcome = (
         custom_welcome
         if custom_welcome
-        else texts_fa.STORE_WELCOME_DEFAULT.format(name=customer.full_name)
+        else tr(lang, "STORE_WELCOME_DEFAULT", name=customer.full_name)
     )
     full_text = f"{base_welcome}\n\n{promos_text}".strip() if promos_text else base_welcome
 
-    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
     await message.answer(text=full_text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(Command("lang"))
+async def cmd_language_menu(
+    message: Message,
+    state: FSMContext,
+    lang: str = "fa",
+):
+    await state.clear()
+    await message.answer(
+        text=tr(lang, "CHOOSE_LANG_PROMPT"),
+        reply_markup=language_selector_keyboard(current_lang=lang, lang=lang),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "cust:lang")
+async def cb_language_menu(
+    query: CallbackQuery,
+    state: FSMContext,
+    lang: str = "fa",
+):
+    await state.clear()
+    await safe_edit_message(
+        query,
+        text=tr(lang, "CHOOSE_LANG_PROMPT"),
+        reply_markup=language_selector_keyboard(current_lang=lang, lang=lang),
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("set_lang:"))
+async def cb_set_language(
+    query: CallbackQuery,
+    state: FSMContext,
+    db_manager: DatabaseManager,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+):
+    await state.clear()
+    chosen = query.data.split(":")[1]
+    async with db_manager.session() as session:
+        new_lang = await CustomerRepository(session).set_language(query.from_user.id, chosen)
+
+    if query.bot:
+        try:
+            await query.bot.set_my_commands(
+                localized_commands(new_lang, is_admin=is_admin or is_super_admin),
+                scope=BotCommandScopeChat(chat_id=query.from_user.id),
+            )
+        except Exception:
+            pass
+
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=new_lang)
+    await safe_edit_message(
+        query,
+        text=f"{tr(new_lang, 'LANGUAGE_UPDATED')}\n\n{tr(new_lang, 'CUSTOMER_MENU_TITLE')}",
+        reply_markup=kb,
+    )
+    await query.answer()
 
 
 @router.message(Command("admin"))
@@ -79,15 +147,16 @@ async def cmd_admin_panel(
     state: FSMContext,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
 
     if not (is_admin or is_super_admin):
-        await message.answer(texts_fa.ACCESS_DENIED)
+        await message.answer(tr(lang, "ACCESS_DENIED"))
         return
     await state.clear()
     await message.answer(
-        text=texts_fa.ADMIN_PANEL_TITLE,
-        reply_markup=store_admin_dashboard_keyboard(is_super_admin=is_super_admin),
+        text=tr(lang, "ADMIN_PANEL_TITLE"),
+        reply_markup=store_admin_dashboard_keyboard(is_super_admin=is_super_admin, lang=lang),
         parse_mode="HTML",
     )
 
@@ -98,11 +167,12 @@ async def cb_nav_menu(
     state: FSMContext,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
 
     await state.clear()
-    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin)
-    await safe_edit_message(query, text=texts_fa.CUSTOMER_MENU_TITLE, reply_markup=kb)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
+    await safe_edit_message(query, text=tr(lang, "CUSTOMER_MENU_TITLE"), reply_markup=kb)
     await query.answer()
 
 
@@ -112,13 +182,14 @@ async def cb_nav_cancel(
     state: FSMContext,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
 
     await state.clear()
-    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
     await safe_edit_message(
         query,
-        text=f"{texts_fa.ACTION_CANCELLED}\n\n{texts_fa.CUSTOMER_MENU_TITLE}",
+        text=f"{tr(lang, 'ACTION_CANCELLED')}\n\n{tr(lang, 'CUSTOMER_MENU_TITLE')}",
         reply_markup=kb,
     )
     await query.answer()

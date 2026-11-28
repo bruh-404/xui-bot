@@ -1,0 +1,709 @@
+TRANSLATIONS_FA_EXTRA: dict[str, str] = {
+    "CHOOSE_LANG_PROMPT": (
+        "🌐 <b>انتخاب زبان ربات</b>\n"
+        "زبان مورد نظر خود را انتخاب کنید:\n\n"
+        "<i>Choose your language / Wählen Sie Ihre Sprache</i>"
+    ),
+    "CMD_DESC_START": "شروع و منوی فروشگاه",
+    "CMD_DESC_MENU": "نمایش منوی اصلی",
+    "CMD_DESC_LANG": "تغییر زبان ربات (فارسی / EN / DE)",
+    "CMD_DESC_ADMIN": "ورود به پنل مدیریت (ویژه ادمین)",
+    "BTN_PREV": "◀️ قبلی",
+    "BTN_NEXT": "بعدی ▶️",
+    "PAGE_COUNTER": "صفحه {page} از {total}",
+    "BTN_CLEAR_SEARCH": "🔄 پاک کردن جستجو",
+    "BTN_ADD_VOL": "➕ افزودن حجم",
+    "BTN_ADD_TIME": "➕ افزودن تایم",
+    "BTN_CONFIRM_CLOSE_PERIOD": "✅ بله، ببند و آرشیو کن",
+    "BTN_REFRESH": "🔄 به‌روزرسانی",
+    "BTN_CHECKOUT_CONFIRM": "✅ تأیید پرداخت و دریافت",
+    "BTN_CHECKOUT_DISCOUNT": "🎟 وارد کردن کد تخفیف",
+    "BTN_MYPKG_SUB": "🔗 دریافت لینک ساب",
+    "BTN_MYPKG_CFG": "📄 دریافت کانفیگ‌ها",
+    "BTN_MYPKG_QR": "📷 دریافت QR Code",
+    "BTN_ADM_CONFIG_TYPES": "🧩 انواع کانفیگ و بسته‌ها",
+    "BTN_ADM_USERS": "👥 مدیریت کاربران",
+    "BTN_ADM_CREATE_USER": "➕ ساخت کاربر دستی",
+    "BTN_ADM_BROADCAST": "📢 پیام همگانی",
+    "BTN_ADM_FINANCE": "🖥 سرورهای ایران و گزارش مالی",
+    "BTN_ADM_SALES_EXCEL": "📊 اکسل فروش ماهانه",
+    "BTN_ADM_DISCOUNTS": "🎟 تخفیف‌ها و دعوت",
+    "BTN_ADM_SETTINGS": "⚙️ تنظیمات ربات و تست",
+    "BTN_ADM_BILLING": "🧾 صورتحساب دوره‌ای و آرشیو",
+    "BTN_TOGGLE_DEACTIVATE": "⚫ غیرفعال",
+    "BTN_TOGGLE_ACTIVATE": "🟢 فعال",
+    "BTN_DELETE": "🗑 حذف",
+    "UNLIMITED_LABEL": "نامحدود",
+    "UNLIMITED_INF": "نامحدود (∞)",
+    "LIMIT_IP_USERS": "{n} کاربر هم‌زمان",
+    "LIMIT_IP_SHORT": " | {n} کاربره",
+    "DAYS_UNIT": "{days} روز",
+    "HOURS_UNIT": "{hours} ساعت",
+    "CUSTOM_GB_BTN": "✏️ خرید حجم دلخواه (گیگی {price:,} ت)",
+    "TEST_PKG_BTN": "🧪 تست {name} ({vol:g} GB | {hours} ساعت)",
+    "DEFAULT_ADMIN_NAME": "ادمین",
+    "DEFAULT_NO_USERNAME": "بدون یوزرنیم",
+    "DEFAULT_INBOUND_LABEL": "اینباند",
+    "STATUS_ACTIVE": "فعال",
+    "STATUS_DEPLETED": "پایان حجم",
+    "STATUS_EXPIRED": "منقضی‌شده",
+    "STATUS_DISABLED": "غیرفعال",
+    "STATUS_UNHEALTHY": "ناسالم (حذف دستی در پنل)",
+    "SECTION_TUNNEL": "تانل",
+    "SECTION_NORMAL": "عادی / بین‌الملل",
+    "CHECKOUT_FREE_NOTICE": "\n\n🎁 <i>این سفارش با کد هدیه به‌صورت کاملاً رایگان (۰ تومان) فعال می‌شود.</i>",
+    "CHECKOUT_INSUFFICIENT": "\n\n⚠️ <i>موجودی کیف پول شما کافی نیست. ابتدا کیف پول را شارژ کنید.</i>",
+    "FIRST_PURCHASE_TAG": "تخفیف خرید اول",
+    "DISCOUNT_TAG": "تخفیف ({code})",
+    "DISCOUNT_APPLIED": "✅ کد تخفیف <code>{code}</code> با موفقیت اعمال شد!",
+    "INVALID_DISCOUNT_FALLBACK": "❌ کد تخفیف نامعتبر است.",
+    "PKG_UNAVAILABLE": "⚠️ بسته در دسترس نیست.",
+    "SECTION_INACTIVE": "⚠️ این بخش یافت نشد یا غیرفعال است.",
+    "CUSTOM_GB_DISABLED": "⚠️ خرید حجم دلخواه غیرفعال است.",
+    "VOLUME_RANGE_ERR": "⚠️ لطفاً عددی بین {min_gb:g} تا {max_gb:g} وارد کنید.",
+    "SERVICE_NOT_FOUND": "⚠️ سرویس یافت نشد.",
+    "NO_CONFIGS_FOUND": "⚠️ کانفیگی یافت نشد.",
+    "SUB_LINK_HEADER": "🔗 <b>لینک اشتراک (Subscription):</b>\n<code>{sub_url}</code>",
+    "CONFIGS_LIST_HEADER": "📄 <b>کانفیگ‌ها:</b>\n\n{formatted}",
+    "SEPARATE_CONFIGS_HEADER": "📄 <b>کانفیگ‌های مجزا:</b>\n\n{formatted}",
+    "QR_SERVICE_CAPTION": "📷 QR کد سرویس <code>{name}</code>",
+    "SCAN_QR_CAPTION": "📷 اسکن سریع QR کد لینک اشتراک",
+    "NEXT_TEST_AVAILABLE": "\n\n📅 زمان مجاز بعدی: <b>{date}</b>",
+    "REFERRAL_REWARD_ROW": "🎁 جایزه هر <b>{threshold} {mode}</b>: <b>{reward}</b> کد تخفیف اختصاصی\n📊 پیشرفت فعلی: <b>{progress} / {threshold}</b>",
+    "REFERRAL_LOCK_NOTE": "\n🔒 <i>شما هم‌اکنون یک کد تخفیف جایزهٔ مصرف‌نشده دارید؛ پس از استفاده از آن، شمارنده جایزهٔ بعدی باز می‌شود.</i>",
+    "REFERRAL_DISABLED": "ℹ️ طرح جایزه دعوت در حال حاضر غیرفعال است.",
+    "REFERRAL_MODE_SIGNUP": "عضویت",
+    "REFERRAL_MODE_PURCHASE": "اولین خرید",
+    "DEFAULT_SUPPORT_CONTACT": "👤 شناسه ادمین: <code>{admin_id}</code>",
+    "INVALID_TOPUP_AMOUNT": "⚠️ لطفاً یک مبلغ صحیح حداقل ۱,۰۰۰ تومان به عدد وارد کنید (مثال: 150000).",
+    "INVALID_RECEIPT_INPUT": "⚠️ لطفاً عکس رسید یا متن شماره پیگیری را ارسال نمایید.",
+    "RECEIPT_APPROVED_USER": "✅ <b>رسید پرداخت شما (#{receipt_id}) تأیید شد!</b>\n\n💰 مبلغ افزوده‌شده: <b>{amount:,} تومان</b>\n👛 موجودی فعلی کیف پول شما: <b>{balance:,} تومان</b>",
+    "RECEIPT_REJECTED_USER": "❌ <b>رسید پرداخت شما (#{receipt_id}) تأیید نشد.</b>\n💰 مبلغ: {amount:,} تومان\n📝 توضیح: {reason}\n\nدر صورت نیاز می‌توانید مجدداً رسید معتبر ارسال کنید یا با پشتیبانی تماس بگیرید.",
+    "LOW_TIME_ALERT": "⏳ <b>یادآوری اتمام اشتراک!</b>\n\nکمتر از <b>۱ روز (۲۴ ساعت)</b> تا پایان اعتبار سرویس <code>{name}</code> باقی مانده است.\nبرای جلوگیری از قطع اتصال، از منوی ربات اقدام به تمدید یا خرید مجدد فرمایید.",
+    "LOW_VOL_ALERT": "📦 <b>هشدار اتمام حجم سرویس!</b>\n\nکمتر از <b>۱ گیگابایت</b> از حجم سرویس <code>{name}</code> باقی مانده است (باقی‌مانده: <b>{rem}</b>).\nبرای جلوگیری از قطع شدن، سرویس جدید تهیه کنید.",
+    "DC_ERR_INVALID": "❌ کد تخفیف واردشده معتبر نیست یا غیرفعال شده است.",
+    "DC_ERR_OWNER_ONLY": "⛔ این کد تخفیف اختصاصی بوده و فقط روی حساب کاربری صاحب آن قابل استفاده است.",
+    "DC_ERR_NOT_STARTED": "⏳ زمان استفاده از این کد تخفیف هنوز شروع نشده است.",
+    "DC_ERR_EXPIRED": "⌛ مهلت استفاده از این کد تخفیف به پایان رسیده است.",
+    "DC_ERR_MAX_USES": "⚠️ ظرفیت استفاده از این کد تخفیف تکمیل شده است.",
+    "DC_ERR_FIRST_ONLY": "⚠️ این کد تخفیف فقط مخصوص اولین خرید کاربران جدید است.",
+    "DC_ERR_ALREADY_USED": "⚠️ شما قبلاً از این کد تخفیف استفاده کرده‌اید.",
+    "DC_ERR_CONFIG_TYPE_ONLY": "⚠️ این کد تخفیف فقط برای خرید از نوع «{ct_name}» معتبر است.",
+    "DC_ERR_MIN_PURCHASE": "⚠️ حداقل مبلغ خرید برای این کد {amount} تومان است.",
+    "DC_ERR_NO_CUSTOMER": "❌ حساب کاربری یافت نشد.",
+    "DC_FREE_LABEL": "یک خرید رایگان",
+    "DC_PERCENT_LABEL": "{value}٪ تخفیف",
+    "DC_FIXED_LABEL": "{amount} تومان تخفیف",
+    "DC_CT_SCOPE_SUFFIX": "{base} (مخصوص «{ct_name}»)",
+    "DC_NOTIFY_REASON_REF": "🎉 تبریک! به‌خاطر تکمیل حد نصاب دعوت دوستان",
+    "DC_NOTIFY_REASON_GIFT": "🎁 یک کد هدیه/تخفیف جدید",
+    "DC_NOTIFY_MSG": "{reason} اختصاصی برای شما ایجاد شد:\n\n🎟 کد تخفیف: <code>{code}</code>\n💰 اعتبار: <b>{label}</b>\n\nاین کد فقط روی حساب کاربری شما قابل استفاده است.",
+    "DC_NOTIFY_LOCK_NOTE": "\n💡 توجه: جایزهٔ دعوت بعدی پس از استفاده از همین کد برای شما فعال می‌شود.",
+    "PROMOS_HEADER": "🎁 <b>تخفیف‌ها و جشنواره‌های فعال:</b>\n",
+    "PROMO_FIRST_PURCHASE": "🎊 تخفیف خودکار خرید اول: <b>{val}</b>",
+    "PROMO_CODE_LINE": "🎟 کد <code>{code}</code> — <b>{val}</b>{tag}",
+    "PROMO_PERSONAL_TAG": " (اختصاصی شما)",
+    "PROMO_REFERRAL_LINE": "🤝 طرح دعوت: با هر <b>{threshold} {mode}</b> موفق، کد تخفیف <b>{reward}</b> بگیرید!",
+    "ERR_START_FIRST": "❌ ابتدا دستور /start را ارسال کنید.",
+    "ERR_CONFIG_TYPE_INACTIVE": "⚠️ این نوع کانفیگ یافت نشد یا غیرفعال است.",
+    "ERR_PACKAGE_NOT_FOUND": "⚠️ بسته انتخاب‌شده در دسترس نیست.",
+    "ERR_CUSTOM_GB_DISABLED": "⚠️ خرید حجم دلخواه برای این بخش فعال نیست.",
+    "ERR_INVALID_VOLUME_RANGE": "⚠️ حجم درخواستی باید بین {min_gb:g} تا {max_gb:g} گیگابایت باشد.",
+    "ERR_NO_INBOUNDS": "⚠️ هنوز اینباندی برای این نوع کانفیگ تنظیم نشده است.",
+    "ERR_NO_VALID_INBOUNDS": "⚠️ اینباندهای متصل به این بخش روی پنل یافت نشدند.",
+    "ERR_INVALID_DISCOUNT": "کد تخفیف معتبر نیست.",
+    "ERR_INSUFFICIENT_BALANCE": "⚠️ موجودی کیف پول کافی نیست!\n💳 مبلغ قابل پرداخت: <b>{final_price:,} تومان</b>\n👛 موجودی فعلی: <b>{balance:,} تومان</b>",
+    "ERR_INSUFFICIENT_BALANCE_SHORT": "⚠️ موجودی کیف پول کافی نیست.",
+    "ERR_TEST_DISABLED": "⚠️ دریافت اکانت تست برای این نوع کانفیگ فعال نیست.",
+    "ERR_TEST_LIMIT": "⚠️ شما قبلاً اکانت تست خود را دریافت کرده‌اید و هنوز زمان دریافت مجدد فرا نرسیده است.",
+    "ERR_NO_TEST_INBOUNDS": "⚠️ اینباندی برای تست این نوع کانفیگ تنظیم نشده است.",
+    "ERR_NO_VALID_TEST_INBOUNDS": "⚠️ اینباندهای تست روی پنل یافت نشدند.",
+}
+
+TRANSLATIONS_EN: dict[str, str] = {
+    "ACCESS_DENIED": "⛔ Sorry, you do not have permission to access this feature.",
+    "ADMIN_DEACTIVATED": "⚠️ Your admin account has been deactivated.",
+    "WELCOME_MSG": "Hello! Welcome to the 3x-ui Management Bot.\nPlease select an option below:",
+    "MAIN_MENU_TITLE": "🏠 Main Menu:",
+    "ADMIN_PANEL_TITLE": "⚙️ <b>Management Panel</b>\nChoose a management action below:",
+    "CUSTOMER_MENU_TITLE": "🏠 <b>Main Store Menu</b>\nPlease choose an option below:",
+    "STORE_WELCOME_DEFAULT": (
+        "Hello dear <b>{name}</b>! 👋\n"
+        "Welcome to the VPN subscription store & management bot.\n"
+        "Use the menu below to purchase or manage your services:"
+    ),
+    "BTN_CREATE_USER": "➕ Create User",
+    "BTN_USERS_LIST": "👥 Users",
+    "BTN_BILLING": "🧾 Billing",
+    "BTN_ADMIN_PANEL": "⚙️ Admin Panel",
+    "BTN_BACK": "🔙 Back",
+    "BTN_HOME": "🏠 Menu",
+    "BTN_CANCEL": "❌ Cancel",
+    "BTN_CONFIRM": "✅ Confirm",
+    "BTN_LANGUAGE": "🌐 Language",
+    "CHOOSE_LANG_PROMPT": ("🌐 <b>Select Bot Language</b>\nChoose your preferred language below:"),
+    "LANGUAGE_UPDATED": "✅ Bot language changed to <b>English</b>.",
+    "CMD_DESC_START": "Start & open store menu",
+    "CMD_DESC_MENU": "Show main menu",
+    "CMD_DESC_LANG": "Change bot language (EN / FA / DE)",
+    "CMD_DESC_ADMIN": "Open admin panel (Admins only)",
+    "BTN_PREV": "◀️ Prev",
+    "BTN_NEXT": "Next ▶️",
+    "PAGE_COUNTER": "Page {page} of {total}",
+    "BTN_CLEAR_SEARCH": "🔄 Clear Search",
+    "BTN_SEARCH_USER": "🔍 Search User",
+    "BTN_USER_DELETE": "🗑 Delete User",
+    "BTN_USER_RESET_VOL": "🔄 Reset Traffic",
+    "BTN_USER_RESET_TIME": "⏱ Reset Duration",
+    "BTN_USER_CHANGE_VOL": "📦 Set Traffic",
+    "BTN_USER_CHANGE_TIME": "🕒 Set Duration",
+    "BTN_USER_DISABLE": "⏸ Disable",
+    "BTN_USER_ENABLE": "▶️ Enable",
+    "BTN_USER_RESEND": "📨 Resend Sub & Configs",
+    "BTN_ADD_VOL": "➕ Add Traffic",
+    "BTN_ADD_TIME": "➕ Add Days",
+    "BTN_CONFIRM_CLOSE_PERIOD": "✅ Yes, Close & Archive",
+    "BTN_REFRESH": "🔄 Refresh",
+    "BTN_ADMINS_MGMT": "👑 Manage Admins",
+    "BTN_ADD_ADMIN": "➕ Add New Admin",
+    "BTN_INBOUND_MAP": "🗺 Inbound Mapping",
+    "BTN_RESET_BILLING": "🗑 Close Billing Period",
+    "BTN_SERVER_STATUS": "📡 Server & Panel Status",
+    "BTN_BILLING_TUNNEL": "🚇 Tunnel Billing",
+    "BTN_BILLING_NORMAL": "🌐 Standard Billing",
+    "BTN_GET_EXCEL": "📥 Download Excel File",
+    "BTN_RESET_BILLING_TUNNEL": "🗑 Close Tunnel Period",
+    "BTN_RESET_BILLING_NORMAL": "🗑 Close Standard Period",
+    "BTN_RESET_BILLING_BOTH": "⚠️ Close Both Periods",
+    "BTN_ARCHIVED_BILLINGS": "📁 Archived Reports",
+    "BTN_TRY_AGAIN": "🔄 Try Again",
+    "BTN_EXCEL_DOWNLOAD": "📥 Download File",
+    "BTN_CUST_BUY": "🛒 Buy Service / Plan",
+    "BTN_CUST_TEST": "🧪 Get Free Trial",
+    "BTN_CUST_MY_PACKAGES": "📦 My Packages",
+    "BTN_CUST_WALLET": "👛 My Wallet",
+    "BTN_CUST_REFERRAL": "🤝 Referrals & Rewards",
+    "BTN_CUST_SUPPORT": "💬 Support",
+    "BTN_WALLET_TOPUP": "💳 Top Up Wallet (Card Transfer)",
+    "BTN_CHECKOUT_CONFIRM": "✅ Confirm & Pay",
+    "BTN_CHECKOUT_DISCOUNT": "🎟 Enter Promo Code",
+    "BTN_MYPKG_SUB": "🔗 Get Subscription Link",
+    "BTN_MYPKG_CFG": "📄 Get Config Links",
+    "BTN_MYPKG_QR": "📷 Get QR Code",
+    "BTN_ADM_CONFIG_TYPES": "🧩 Config Types & Plans",
+    "BTN_ADM_USERS": "👥 Manage Users",
+    "BTN_ADM_CREATE_USER": "➕ Create Manual User",
+    "BTN_ADM_BROADCAST": "📢 Broadcast",
+    "BTN_ADM_FINANCE": "🖥 Iran Servers & Finance",
+    "BTN_ADM_SALES_EXCEL": "📊 Monthly Sales Excel",
+    "BTN_ADM_DISCOUNTS": "🎟 Discounts & Referrals",
+    "BTN_ADM_SETTINGS": "⚙️ Bot & Test Settings",
+    "BTN_ADM_BILLING": "🧾 Periodic Billing & Archives",
+    "BTN_TOGGLE_DEACTIVATE": "⚫ Deactivate",
+    "BTN_TOGGLE_ACTIVATE": "🟢 Activate",
+    "BTN_DELETE": "🗑 Delete",
+    "ACTION_CANCELLED": "❌ Action cancelled.",
+    "PROCESSING_PANEL": "⏳ Connecting to the panel, please wait...",
+    "PANEL_COMMUNICATION_ERROR": "❌ Could not reach the 3x-ui panel!\nPlease try again shortly.",
+    "INTERNAL_ERROR": "❌ An error occurred. Please try again.",
+    "UNLIMITED_LABEL": "Unlimited",
+    "UNLIMITED_INF": "Unlimited (∞)",
+    "LIMIT_IP_USERS": "{n} concurrent devices",
+    "LIMIT_IP_SHORT": " | {n} IP",
+    "DAYS_UNIT": "{days}d",
+    "HOURS_UNIT": "{hours}h",
+    "CUSTOM_GB_BTN": "✏️ Custom Traffic ({price:,} T/GB)",
+    "TEST_PKG_BTN": "🧪 Trial {name} ({vol:g} GB | {hours}h)",
+    "DEFAULT_ADMIN_NAME": "Admin",
+    "DEFAULT_NO_USERNAME": "No username",
+    "DEFAULT_INBOUND_LABEL": "Inbound",
+    "STATUS_ACTIVE": "Active",
+    "STATUS_DEPLETED": "Depleted",
+    "STATUS_EXPIRED": "Expired",
+    "STATUS_DISABLED": "Disabled",
+    "STATUS_UNHEALTHY": "Unhealthy (Removed from Panel)",
+    "SECTION_TUNNEL": "Tunnel",
+    "SECTION_NORMAL": "Direct / International",
+    "WALLET_CARD_TEXT": (
+        "👛 <b>My Wallet</b>\n\n"
+        "💰 Current Balance: <b>{balance:,} Toman</b>\n\n"
+        "Top up your wallet below before purchasing a plan:"
+    ),
+    "PROMPT_TOPUP_AMOUNT": (
+        "💳 <b>Wallet Top-Up</b>\n\n"
+        "Select a quick amount below or type a custom amount in <b>Toman</b> (e.g. 200000):"
+    ),
+    "PROMPT_SEND_RECEIPT": (
+        "💳 Please transfer <b>{amount:,} Toman</b> to the bank card below:\n\n"
+        "💳 Card Number: <code>{card_number}</code>\n"
+        "👤 Account Holder: <b>{card_holder}</b>\n\n"
+        "📸 After transferring, send a <b>receipt photo</b> or <b>transaction reference text</b> right here:"
+    ),
+    "RECEIPT_SUBMITTED_OK": (
+        "✅ <b>Receipt (#{receipt_id}) submitted successfully!</b>\n"
+        "Your receipt has been forwarded for review. Once approved, your wallet will be credited automatically."
+    ),
+    "NO_PAYMENT_CONFIG": "⚠️ Bank card or receipt verification channel is not configured yet. Please contact support.",
+    "BUY_CHOOSE_CONFIG_TYPE": "🛒 <b>Buy Service</b>\nSelect your desired connection type:",
+    "NO_ACTIVE_CONFIG_TYPES": "⚠️ No active service categories are currently available.",
+    "BUY_CHOOSE_PACKAGE": "📦 <b>{ct_name} Plans:</b>\nPick a plan below or customize your traffic:",
+    "PROMPT_CUSTOM_GB": (
+        "✏️ <b>Custom Traffic Order ({ct_name})</b>\n\n"
+        "💵 Price per GB: <b>{price_per_gb:,} Toman</b>\n"
+        "⏳ Duration: <b>{days} days</b>\n"
+        "💡 Allowed range: <b>{min_gb:g}</b> to <b>{max_gb:g} GB</b>\n\n"
+        "Enter your desired traffic in GB (e.g. 25):"
+    ),
+    "CHECKOUT_SUMMARY": (
+        "🧾 <b>Order Checkout</b>\n\n"
+        "🔹 Config Type: <b>{ct_name}</b>\n"
+        "📦 Plan: <b>{pkg_label}</b>\n"
+        "💵 Subtotal: <b>{gross_price:,} Toman</b>\n"
+        "{discount_line}"
+        "✅ Total Payable: <b>{final_price:,} Toman</b>\n"
+        "👛 Wallet Balance: <b>{wallet_balance:,} Toman</b>\n\n"
+        "Do you confirm this purchase?"
+    ),
+    "CHECKOUT_FREE_NOTICE": "\n\n🎁 <i>This gift code makes your order 100% free (0 Toman).</i>",
+    "CHECKOUT_INSUFFICIENT": "\n\n⚠️ <i>Insufficient wallet balance. Please top up your wallet first.</i>",
+    "FIRST_PURCHASE_TAG": "First-purchase promo",
+    "DISCOUNT_TAG": "Discount ({code})",
+    "DISCOUNT_APPLIED": "✅ Promo code <code>{code}</code> applied!",
+    "PROMPT_DISCOUNT_CODE": "🎟 Please enter your <b>promo code</b>:",
+    "INVALID_DISCOUNT_FALLBACK": "❌ Invalid promo code.",
+    "PURCHASE_SUCCESS": (
+        "🎉 <b>Purchase Successful!</b>\n\n"
+        "📦 Service: <b>{ct_name} — {pkg_label}</b>\n"
+        "💳 Paid: <b>{final_price:,} Toman</b>\n"
+        "👛 Remaining Balance: <b>{new_balance:,} Toman</b>\n\n"
+        "🔗 <b>Subscription Link:</b>\n"
+        "<code>{sub_url}</code>"
+    ),
+    "MY_PACKAGES_EMPTY": '📦 You have no active packages yet.\nUse "🛒 Buy Service" to get started.',
+    "MY_PACKAGES_LIST": "📦 <b>My Packages</b>\nSelect a subscription to view usage, remaining days, and config links:",
+    "MY_PACKAGE_DETAIL": (
+        "📦 <b>Service Details: {name}</b> {status_emoji}\n\n"
+        "🔹 Type: <b>{ct_name}</b>\n"
+        "📊 Status: <b>{status_fa}</b>\n"
+        "📦 Remaining Traffic: <b>{remaining_vol}</b>\n"
+        "📈 Used: <b>{used_vol}</b>\n"
+        "{progress_section}"
+        "⏳ Remaining Time: <b>{remaining_time}</b>\n"
+        "📅 Expires At: <b>{expiry_date}</b>\n"
+        "👥 IP Limit: <b>{limit_ip}</b>"
+    ),
+    "TEST_CHOOSE_TYPE": "🧪 <b>Free Trial Account</b>\nChoose the config type you want to test:",
+    "NO_TEST_TYPES_AVAILABLE": "⚠️ Free trials are currently disabled for all categories.",
+    "TEST_CREATED_SUCCESS": (
+        "🧪 <b>Your Trial Account Is Ready!</b>\n\n"
+        "🔹 Type: <b>{ct_name}</b>\n"
+        "📦 Traffic: <b>{vol_gb:g} GB</b>\n"
+        "⏳ Duration: <b>{hours} hours</b>\n\n"
+        "🔗 <b>Trial Subscription Link:</b>\n"
+        "<code>{sub_url}</code>"
+    ),
+    "REFERRAL_INFO": (
+        "🤝 <b>Referral Program & Rewards</b>\n\n"
+        "👥 Total Invited Users: <b>{total_invited}</b>\n"
+        "🛒 Invited Buyers: <b>{purchased_invited}</b>\n"
+        "{milestone_section}\n\n"
+        "🔗 <b>Your Personal Invite Link:</b>\n"
+        "<code>{ref_link}</code>\n\n"
+        "Share this link with friends to earn promo rewards!"
+    ),
+    "SUPPORT_INFO": "💬 <b>Support & Admin Contact:</b>\n\n{contacts}",
+    "UNBLOCKED_ONLY_NOTICE": "⛔ Your access to the bot has been restricted by administration.",
+    "ANTI_SPAM_TRIGGERED": (
+        "🛡 Too many requests sent in a short time.\n"
+        "Please wait {seconds} seconds before trying again."
+    ),
+    "PKG_UNAVAILABLE": "⚠️ Package is not available.",
+    "SECTION_INACTIVE": "⚠️ Category not found or inactive.",
+    "CUSTOM_GB_DISABLED": "⚠️ Custom traffic purchase is disabled here.",
+    "VOLUME_RANGE_ERR": "⚠️ Please enter a number between {min_gb:g} and {max_gb:g}.",
+    "INVALID_NUMBER_POSITIVE": "⚠️ Please enter a valid positive number (e.g. 15 or 25.5).",
+    "SERVICE_NOT_FOUND": "⚠️ Service not found.",
+    "NO_CONFIGS_FOUND": "⚠️ No configs found.",
+    "SUB_LINK_HEADER": "🔗 <b>Subscription Link:</b>\n<code>{sub_url}</code>",
+    "CONFIGS_LIST_HEADER": "📄 <b>Config Links:</b>\n\n{formatted}",
+    "SEPARATE_CONFIGS_HEADER": "📄 <b>Individual Configs:</b>\n\n{formatted}",
+    "QR_SERVICE_CAPTION": "📷 QR Code for <code>{name}</code>",
+    "SCAN_QR_CAPTION": "📷 Scan QR code for your subscription link",
+    "NEXT_TEST_AVAILABLE": "\n\n📅 Next available at: <b>{date}</b>",
+    "REFERRAL_REWARD_ROW": "🎁 Reward every <b>{threshold} {mode}</b>: <b>{reward}</b> personal promo code\n📊 Current progress: <b>{progress} / {threshold}</b>",
+    "REFERRAL_LOCK_NOTE": "\n🔒 <i>You currently hold an unused reward code; redeem it first to unlock the next milestone counter.</i>",
+    "REFERRAL_DISABLED": "ℹ️ The referral reward program is currently inactive.",
+    "REFERRAL_MODE_SIGNUP": "signups",
+    "REFERRAL_MODE_PURCHASE": "first purchases",
+    "DEFAULT_SUPPORT_CONTACT": "👤 Admin ID: <code>{admin_id}</code>",
+    "INVALID_TOPUP_AMOUNT": "⚠️ Please enter a valid amount of at least 1,000 Toman (e.g. 150000).",
+    "INVALID_RECEIPT_INPUT": "⚠️ Please send a receipt photo or transaction text reference.",
+    "RECEIPT_APPROVED_USER": "✅ <b>Your payment receipt (#{receipt_id}) was approved!</b>\n\n💰 Credited: <b>{amount:,} Toman</b>\n👛 New Wallet Balance: <b>{balance:,} Toman</b>",
+    "RECEIPT_REJECTED_USER": "❌ <b>Your payment receipt (#{receipt_id}) was rejected.</b>\n💰 Amount: {amount:,} Toman\n📝 Reason: {reason}\n\nPlease double-check and resend or contact support.",
+    "LOW_TIME_ALERT": "⏳ <b>Subscription Expiring Soon!</b>\n\nLess than <b>24 hours</b> remain on your service <code>{name}</code>.\nRenew or purchase a new plan to avoid disconnection.",
+    "LOW_VOL_ALERT": "📦 <b>Low Traffic Warning!</b>\n\nLess than <b>1 GB</b> remains on your service <code>{name}</code> (remaining: <b>{rem}</b>).\nPlease renew or get a new plan soon.",
+    "DC_ERR_INVALID": "❌ Promo code is invalid or inactive.",
+    "DC_ERR_OWNER_ONLY": "⛔ This promo code is personal and can only be used by its owner.",
+    "DC_ERR_NOT_STARTED": "⏳ This promo code is not active yet.",
+    "DC_ERR_EXPIRED": "⌛ This promo code has expired.",
+    "DC_ERR_MAX_USES": "⚠️ This promo code has reached its usage limit.",
+    "DC_ERR_FIRST_ONLY": "⚠️ This promo code is valid for first-time purchases only.",
+    "DC_ERR_ALREADY_USED": "⚠️ You have already used this promo code.",
+    "DC_ERR_CONFIG_TYPE_ONLY": "⚠️ This promo code is only valid for «{ct_name}».",
+    "DC_ERR_MIN_PURCHASE": "⚠️ Minimum order required for this code is {amount} Toman.",
+    "DC_ERR_NO_CUSTOMER": "❌ Customer account not found.",
+    "DC_FREE_LABEL": "1 Free Purchase",
+    "DC_PERCENT_LABEL": "{value}% Off",
+    "DC_FIXED_LABEL": "{amount} Toman Off",
+    "DC_CT_SCOPE_SUFFIX": "{base} (For «{ct_name}» only)",
+    "DC_NOTIFY_REASON_REF": "🎉 Congratulations! For reaching your referral milestone",
+    "DC_NOTIFY_REASON_GIFT": "🎁 A personal gift/promo code",
+    "DC_NOTIFY_MSG": "{reason} has been issued to your account:\n\n🎟 Promo Code: <code>{code}</code>\n💰 Benefit: <b>{label}</b>\n\nThis code is valid exclusively on your account.",
+    "DC_NOTIFY_LOCK_NOTE": "\n💡 Note: Your next referral milestone reward unlocks after you redeem this code.",
+    "PROMOS_HEADER": "🎁 <b>Active Promotions & Offers:</b>\n",
+    "PROMO_FIRST_PURCHASE": "🎊 Auto First-Purchase Promo: <b>{val}</b>",
+    "PROMO_CODE_LINE": "🎟 Code <code>{code}</code> — <b>{val}</b>{tag}",
+    "PROMO_PERSONAL_TAG": " (Exclusive to you)",
+    "PROMO_REFERRAL_LINE": "🤝 Referral Offer: Get <b>{reward}</b> for every <b>{threshold} {mode}</b>!",
+    "ERR_START_FIRST": "❌ Please send /start first.",
+    "ERR_CONFIG_TYPE_INACTIVE": "⚠️ Config category not found or inactive.",
+    "ERR_PACKAGE_NOT_FOUND": "⚠️ Selected package is unavailable.",
+    "ERR_CUSTOM_GB_DISABLED": "⚠️ Custom traffic purchase is disabled for this category.",
+    "ERR_INVALID_VOLUME_RANGE": "⚠️ Requested traffic must be between {min_gb:g} and {max_gb:g} GB.",
+    "ERR_NO_INBOUNDS": "⚠️ No panel inbounds are linked to this category yet.",
+    "ERR_NO_VALID_INBOUNDS": "⚠️ Linked inbounds were not found on the 3x-ui panel.",
+    "ERR_INVALID_DISCOUNT": "Promo code is not valid.",
+    "ERR_INSUFFICIENT_BALANCE": "⚠️ Insufficient wallet balance!\n💳 Payable: <b>{final_price:,} Toman</b>\n👛 Current Balance: <b>{balance:,} Toman</b>",
+    "ERR_INSUFFICIENT_BALANCE_SHORT": "⚠️ Insufficient wallet balance.",
+    "ERR_TEST_DISABLED": "⚠️ Free trials are disabled for this category.",
+    "ERR_TEST_LIMIT": "⚠️ You have already claimed your free trial and the cooldown period has not elapsed.",
+    "ERR_NO_TEST_INBOUNDS": "⚠️ No trial inbounds configured for this category.",
+    "ERR_NO_VALID_TEST_INBOUNDS": "⚠️ Configured trial inbounds were not found on the panel.",
+    "SERVER_STATUS_CARD": (
+        "📡 <b>Server Resources & Panel Health:</b>\n\n"
+        "🖥 <b>Bot Host Server:</b>\n"
+        "🔹 CPU Usage: <b>{host_cpu_percent}%</b> ({host_cpu_cores} cores)\n"
+        "🔹 Memory (RAM): <b>{host_ram_used} / {host_ram_total}</b> (<b>{host_ram_percent}%</b>)\n"
+        "🔹 Disk Usage: <b>{host_disk_used} / {host_disk_total}</b> (<b>{host_disk_percent}%</b>)\n"
+        "🔹 Bot Process RAM: <b>{bot_ram_mb} MB</b>\n"
+        "🔹 Host Uptime: <b>{host_uptime}</b>\n\n"
+        "🌐 <b>Remote 3x-ui Panel:</b>\n"
+        "🔹 Panel Version: <b>{panel_version}</b>\n"
+        "🔹 Xray Version: <b>{xray_version}</b>\n"
+        "🔹 Connection: <b>{conn_status}</b>\n"
+        "🔹 Panel CPU: <b>{cpu_percent}%</b>\n"
+        "🔹 Panel RAM: <b>{mem_used} / {mem_total}</b>\n"
+        "🔹 Total Inbounds: <b>{inbounds_count} inbounds</b>\n"
+        "🔹 Last Sync: <b>{last_sync}</b>"
+    ),
+    "PANEL_ONLINE": "🟢 Online & Connected",
+    "PANEL_OFFLINE": "🔴 Offline or Unreachable",
+    "ADMINS_LIST_TITLE": "👥 <b>Bot Admins</b>\nAdd, toggle, or remove admins below:",
+    "ADMIN_ADDED_SUCCESS": "✅ User <code>{id}</code> added as an admin.",
+    "CANNOT_REMOVE_SUPER": "⛔ Cannot modify or remove the Super Admin.",
+    "ADMIN_STATUS_CHANGED": "✅ Admin status updated.",
+    "ADMIN_DELETED_SUCCESS": "🗑 Admin removed and users transferred to Super Admin.",
+    "BILLING_TITLE": "🧾 <b>Billing Section</b>\nChoose connection category:",
+    "BILLING_SUMMARY_CHAT": (
+        "🧾 <b>Active Billing Period ({section_fa})</b>\n\n"
+        "👥 Users: <b>{users_count}</b>\n"
+        "📦 Total Allocated: <b>{total_allocated_gb} GB</b>\n"
+        "📈 Total Used: <b>{total_used_gb} GB</b>\n"
+        "📅 Period Started: <b>{started_at}</b>"
+    ),
+    "RESET_BILLING_CHOOSE_SECTION": "⚠️ <b>Close & Archive Billing Period</b>\nChoose which period to close and reset:",
+}
+
+TRANSLATIONS_DE: dict[str, str] = {
+    "ACCESS_DENIED": "⛔ Sie haben leider keine Berechtigung für diese Funktion.",
+    "ADMIN_DEACTIVATED": "⚠️ Ihr Admin-Konto wurde deaktiviert.",
+    "WELCOME_MSG": "Hallo! Willkommen beim 3x-ui Verwaltungsbot.\nBitte wählen Sie eine Option:",
+    "MAIN_MENU_TITLE": "🏠 Hauptmenü:",
+    "ADMIN_PANEL_TITLE": "⚙️ <b>Verwaltungsbereich</b>\nBitte wählen Sie eine Aktion:",
+    "CUSTOMER_MENU_TITLE": "🏠 <b>Hauptmenü</b>\nBitte wählen Sie eine Option:",
+    "STORE_WELCOME_DEFAULT": (
+        "Hallo <b>{name}</b>! 👋\n"
+        "Willkommen im VPN-Shop und Verwaltungsbot.\n"
+        "Über das Menü unten können Sie Tarife kaufen oder verwalten:"
+    ),
+    "BTN_CREATE_USER": "➕ Nutzer erstellen",
+    "BTN_USERS_LIST": "👥 Nutzerliste",
+    "BTN_BILLING": "🧾 Abrechnung",
+    "BTN_ADMIN_PANEL": "⚙️ Admin-Bereich",
+    "BTN_BACK": "🔙 Zurück",
+    "BTN_HOME": "🏠 Menü",
+    "BTN_CANCEL": "❌ Abbrechen",
+    "BTN_CONFIRM": "✅ Bestätigen",
+    "BTN_LANGUAGE": "🌐 Sprache",
+    "CHOOSE_LANG_PROMPT": ("🌐 <b>Bot-Sprache wählen</b>\nWählen Sie Ihre gewünschte Sprache:"),
+    "LANGUAGE_UPDATED": "✅ Die Bot-Sprache wurde auf <b>Deutsch</b> geändert.",
+    "CMD_DESC_START": "Starten & Shop-Menü öffnen",
+    "CMD_DESC_MENU": "Hauptmenü anzeigen",
+    "CMD_DESC_LANG": "Sprache ändern (DE / EN / FA)",
+    "CMD_DESC_ADMIN": "Admin-Bereich öffnen",
+    "BTN_PREV": "◀️ Zurück",
+    "BTN_NEXT": "Weiter ▶️",
+    "PAGE_COUNTER": "Seite {page} von {total}",
+    "BTN_CLEAR_SEARCH": "🔄 Suche zurücksetzen",
+    "BTN_SEARCH_USER": "🔍 Nutzer suchen",
+    "BTN_USER_DELETE": "🗑 Nutzer löschen",
+    "BTN_USER_RESET_VOL": "🔄 Traffic zurücksetzen",
+    "BTN_USER_RESET_TIME": "⏱ Laufzeit zurücksetzen",
+    "BTN_USER_CHANGE_VOL": "📦 Traffic ändern",
+    "BTN_USER_CHANGE_TIME": "🕒 Laufzeit ändern",
+    "BTN_USER_DISABLE": "⏸ Deaktivieren",
+    "BTN_USER_ENABLE": "▶️ Aktivieren",
+    "BTN_USER_RESEND": "📨 Abo & Configs erneut senden",
+    "BTN_ADD_VOL": "➕ Traffic hinzufügen",
+    "BTN_ADD_TIME": "➕ Tage hinzufügen",
+    "BTN_CONFIRM_CLOSE_PERIOD": "✅ Ja, abschließen & archivieren",
+    "BTN_REFRESH": "🔄 Aktualisieren",
+    "BTN_ADMINS_MGMT": "👑 Admins verwalten",
+    "BTN_ADD_ADMIN": "➕ Neuen Admin hinzufügen",
+    "BTN_INBOUND_MAP": "🗺 Inbound-Zuordnung",
+    "BTN_RESET_BILLING": "🗑 Abrechnungszeitraum schließen",
+    "BTN_SERVER_STATUS": "📡 Server- & Panel-Status",
+    "BTN_BILLING_TUNNEL": "🚇 Tunnel-Abrechnung",
+    "BTN_BILLING_NORMAL": "🌐 Standard-Abrechnung",
+    "BTN_GET_EXCEL": "📥 Excel-Datei herunterladen",
+    "BTN_RESET_BILLING_TUNNEL": "🗑 Tunnel-Zeitraum schließen",
+    "BTN_RESET_BILLING_NORMAL": "🗑 Standard-Zeitraum schließen",
+    "BTN_RESET_BILLING_BOTH": "⚠️ Beide Zeiträume schließen",
+    "BTN_ARCHIVED_BILLINGS": "📁 Archivierte Berichte",
+    "BTN_TRY_AGAIN": "🔄 Erneut versuchen",
+    "BTN_EXCEL_DOWNLOAD": "📥 Datei herunterladen",
+    "BTN_CUST_BUY": "🛒 Dienst / Paket kaufen",
+    "BTN_CUST_TEST": "🧪 Kostenlosen Test holen",
+    "BTN_CUST_MY_PACKAGES": "📦 Meine Pakete",
+    "BTN_CUST_WALLET": "👛 Mein Guthaben",
+    "BTN_CUST_REFERRAL": "🤝 Einladungen & Boni",
+    "BTN_CUST_SUPPORT": "💬 Support",
+    "BTN_WALLET_TOPUP": "💳 Guthaben aufladen (Überweisung)",
+    "BTN_CHECKOUT_CONFIRM": "✅ Zahlung bestätigen",
+    "BTN_CHECKOUT_DISCOUNT": "🎟 Rabattcode eingeben",
+    "BTN_MYPKG_SUB": "🔗 Abo-Link abrufen",
+    "BTN_MYPKG_CFG": "📄 Config-Links abrufen",
+    "BTN_MYPKG_QR": "📷 QR-Code abrufen",
+    "BTN_ADM_CONFIG_TYPES": "🧩 Config-Typen & Pakete",
+    "BTN_ADM_USERS": "👥 Nutzerverwaltung",
+    "BTN_ADM_CREATE_USER": "➕ Nutzer manuell anlegen",
+    "BTN_ADM_BROADCAST": "📢 Rundsendung",
+    "BTN_ADM_FINANCE": "🖥 Iran-Server & Finanzen",
+    "BTN_ADM_SALES_EXCEL": "📊 Monatlicher Verkaufs-Excel",
+    "BTN_ADM_DISCOUNTS": "🎟 Rabatte & Empfehlungen",
+    "BTN_ADM_SETTINGS": "⚙️ Bot- & Testeinstellungen",
+    "BTN_ADM_BILLING": "🧾 Periodenabrechnung & Archiv",
+    "BTN_TOGGLE_DEACTIVATE": "⚫ Deaktivieren",
+    "BTN_TOGGLE_ACTIVATE": "🟢 Aktivieren",
+    "BTN_DELETE": "🗑 Löschen",
+    "ACTION_CANCELLED": "❌ Vorgang abgebrochen.",
+    "PROCESSING_PANEL": "⏳ Verbindung zum Panel wird hergestellt...",
+    "PANEL_COMMUNICATION_ERROR": "❌ Fehler bei der Verbindung zum 3x-ui-Panel!\nBitte versuchen Sie es gleich erneut.",
+    "INTERNAL_ERROR": "❌ Ein Fehler ist aufgetreten. Bitte erneut versuchen.",
+    "UNLIMITED_LABEL": "Unbegrenzt",
+    "UNLIMITED_INF": "Unbegrenzt (∞)",
+    "LIMIT_IP_USERS": "{n} gleichzeitige Geräte",
+    "LIMIT_IP_SHORT": " | {n} IP",
+    "DAYS_UNIT": "{days}T",
+    "HOURS_UNIT": "{hours}Std",
+    "CUSTOM_GB_BTN": "✏️ Wunsch-Traffic ({price:,} T/GB)",
+    "TEST_PKG_BTN": "🧪 Test {name} ({vol:g} GB | {hours}Std)",
+    "DEFAULT_ADMIN_NAME": "Admin",
+    "DEFAULT_NO_USERNAME": "Kein Benutzername",
+    "DEFAULT_INBOUND_LABEL": "Inbound",
+    "STATUS_ACTIVE": "Aktiv",
+    "STATUS_DEPLETED": "Aufgebraucht",
+    "STATUS_EXPIRED": "Abgelaufen",
+    "STATUS_DISABLED": "Deaktiviert",
+    "STATUS_UNHEALTHY": "Fehlerhaft (Im Panel gelöscht)",
+    "SECTION_TUNNEL": "Tunnel",
+    "SECTION_NORMAL": "Direkt / International",
+    "WALLET_CARD_TEXT": (
+        "👛 <b>Mein Guthaben</b>\n\n"
+        "💰 Aktuelles Guthaben: <b>{balance:,} Toman</b>\n\n"
+        "Laden Sie vor dem Kauf eines Tarifs zuerst Ihr Wallet auf:"
+    ),
+    "PROMPT_TOPUP_AMOUNT": (
+        "💳 <b>Guthaben aufladen</b>\n\n"
+        "Wählen Sie einen Betrag oder geben Sie ihn in <b>Toman</b> ein (z. B. 200000):"
+    ),
+    "PROMPT_SEND_RECEIPT": (
+        "💳 Bitte überweisen Sie <b>{amount:,} Toman</b> an folgende Bankkarte:\n\n"
+        "💳 Kartennummer: <code>{card_number}</code>\n"
+        "👤 Kontoinhaber: <b>{card_holder}</b>\n\n"
+        "📸 Senden Sie nach der Überweisung das <b>Belegfoto</b> oder die <b>Referenznummer</b> direkt hierher:"
+    ),
+    "RECEIPT_SUBMITTED_OK": (
+        "✅ <b>Beleg (#{receipt_id}) erfolgreich eingereicht!</b>\n"
+        "Ihr Zahlungsbeleg wird geprüft. Nach Bestätigung wird Ihr Guthaben automatisch gutgeschrieben."
+    ),
+    "NO_PAYMENT_CONFIG": "⚠️ Bankkarte oder Verifizierungskanal ist noch nicht konfiguriert. Bitte kontaktieren Sie den Support.",
+    "BUY_CHOOSE_CONFIG_TYPE": "🛒 <b>Dienst kaufen</b>\nWählen Sie die gewünschte Verbindungsart:",
+    "NO_ACTIVE_CONFIG_TYPES": "⚠️ Derzeit sind keine aktiven Kategorien verfügbar.",
+    "BUY_CHOOSE_PACKAGE": "📦 <b>Tarife für {ct_name}:</b>\nWählen Sie ein Paket oder eigenes Datenvolumen:",
+    "PROMPT_CUSTOM_GB": (
+        "✏️ <b>Wunsch-Traffic ({ct_name})</b>\n\n"
+        "💵 Preis pro GB: <b>{price_per_gb:,} Toman</b>\n"
+        "⏳ Laufzeit: <b>{days} Tage</b>\n"
+        "💡 Zulässig: <b>{min_gb:g}</b> bis <b>{max_gb:g} GB</b>\n\n"
+        "Geben Sie Ihr gewünschtes Volumen in GB ein (z. B. 25):"
+    ),
+    "CHECKOUT_SUMMARY": (
+        "🧾 <b>Bestellübersicht</b>\n\n"
+        "🔹 Config-Typ: <b>{ct_name}</b>\n"
+        "📦 Paket: <b>{pkg_label}</b>\n"
+        "💵 Gesamtbetrag: <b>{gross_price:,} Toman</b>\n"
+        "{discount_line}"
+        "✅ Zu zahlen: <b>{final_price:,} Toman</b>\n"
+        "👛 Ihr Guthaben: <b>{wallet_balance:,} Toman</b>\n\n"
+        "Möchten Sie den Kauf bestätigen?"
+    ),
+    "CHECKOUT_FREE_NOTICE": "\n\n🎁 <i>Mit diesem Geschenkcode ist Ihre Bestellung kostenlos (0 Toman).</i>",
+    "CHECKOUT_INSUFFICIENT": "\n\n⚠️ <i>Nicht genügend Guthaben. Bitte laden Sie zuerst Ihr Wallet auf.</i>",
+    "FIRST_PURCHASE_TAG": "Erstkauf-Rabatt",
+    "DISCOUNT_TAG": "Rabatt ({code})",
+    "DISCOUNT_APPLIED": "✅ Rabattcode <code>{code}</code> angewendet!",
+    "PROMPT_DISCOUNT_CODE": "🎟 Bitte geben Sie Ihren <b>Rabattcode</b> ein:",
+    "INVALID_DISCOUNT_FALLBACK": "❌ Ungültiger Rabattcode.",
+    "PURCHASE_SUCCESS": (
+        "🎉 <b>Kauf erfolgreich abgeschlossen!</b>\n\n"
+        "📦 Dienst: <b>{ct_name} — {pkg_label}</b>\n"
+        "💳 Bezahlt: <b>{final_price:,} Toman</b>\n"
+        "👛 Restguthaben: <b>{new_balance:,} Toman</b>\n\n"
+        "🔗 <b>Subscription-Link:</b>\n"
+        "<code>{sub_url}</code>"
+    ),
+    "MY_PACKAGES_EMPTY": "📦 Sie haben derzeit keine aktiven Pakete.\nKaufen Sie zuerst unter „🛒 Dienst / Paket kaufen“.",
+    "MY_PACKAGES_LIST": "📦 <b>Meine Pakete</b>\nWählen Sie ein Paket für Details, Restlaufzeit und Links:",
+    "MY_PACKAGE_DETAIL": (
+        "📦 <b>Dienst-Details: {name}</b> {status_emoji}\n\n"
+        "🔹 Typ: <b>{ct_name}</b>\n"
+        "📊 Status: <b>{status_fa}</b>\n"
+        "📦 Verbleibendes Volumen: <b>{remaining_vol}</b>\n"
+        "📈 Verbraucht: <b>{used_vol}</b>\n"
+        "{progress_section}"
+        "⏳ Restlaufzeit: <b>{remaining_time}</b>\n"
+        "📅 Ablaufdatum: <b>{expiry_date}</b>\n"
+        "👥 IP-Limit: <b>{limit_ip}</b>"
+    ),
+    "TEST_CHOOSE_TYPE": "🧪 <b>Kostenloser Test-Account</b>\nWählen Sie die zu testende Kategorie:",
+    "NO_TEST_TYPES_AVAILABLE": "⚠️ Kostenlose Test-Accounts sind derzeit deaktiviert.",
+    "TEST_CREATED_SUCCESS": (
+        "🧪 <b>Ihr Test-Account ist bereit!</b>\n\n"
+        "🔹 Typ: <b>{ct_name}</b>\n"
+        "📦 Traffic: <b>{vol_gb:g} GB</b>\n"
+        "⏳ Laufzeit: <b>{hours} Stunden</b>\n\n"
+        "🔗 <b>Test-Subscription-Link:</b>\n"
+        "<code>{sub_url}</code>"
+    ),
+    "REFERRAL_INFO": (
+        "🤝 <b>Empfehlungsprogramm & Boni</b>\n\n"
+        "👥 Eingeladene Nutzer: <b>{total_invited}</b>\n"
+        "🛒 Käufe durch Einladungen: <b>{purchased_invited}</b>\n"
+        "{milestone_section}\n\n"
+        "🔗 <b>Ihr persönlicher Einladungslink:</b>\n"
+        "<code>{ref_link}</code>\n\n"
+        "Teilen Sie diesen Link mit Freunden, um Gutscheine zu erhalten!"
+    ),
+    "SUPPORT_INFO": "💬 <b>Support & Admin-Kontakt:</b>\n\n{contacts}",
+    "UNBLOCKED_ONLY_NOTICE": "⛔ Ihr Zugang zum Bot wurde durch die Administration eingeschränkt.",
+    "ANTI_SPAM_TRIGGERED": (
+        "🛡 Zu viele Anfragen in kurzer Zeit.\n"
+        "Bitte warten Sie {seconds} Sekunden, bevor Sie es erneut versuchen."
+    ),
+    "PKG_UNAVAILABLE": "⚠️ Paket nicht verfügbar.",
+    "SECTION_INACTIVE": "⚠️ Kategorie nicht gefunden oder deaktiviert.",
+    "CUSTOM_GB_DISABLED": "⚠️ Wunsch-Traffic ist hier deaktiviert.",
+    "VOLUME_RANGE_ERR": "⚠️ Bitte geben Sie eine Zahl zwischen {min_gb:g} und {max_gb:g} ein.",
+    "INVALID_NUMBER_POSITIVE": "⚠️ Bitte geben Sie eine gültige positive Zahl ein (z. B. 15 oder 25.5).",
+    "SERVICE_NOT_FOUND": "⚠️ Dienst nicht gefunden.",
+    "NO_CONFIGS_FOUND": "⚠️ Keine Configs gefunden.",
+    "SUB_LINK_HEADER": "🔗 <b>Subscription-Link:</b>\n<code>{sub_url}</code>",
+    "CONFIGS_LIST_HEADER": "📄 <b>Config-Links:</b>\n\n{formatted}",
+    "SEPARATE_CONFIGS_HEADER": "📄 <b>Einzelne Configs:</b>\n\n{formatted}",
+    "QR_SERVICE_CAPTION": "📷 QR-Code für <code>{name}</code>",
+    "SCAN_QR_CAPTION": "📷 QR-Code für Ihren Abo-Link scannen",
+    "NEXT_TEST_AVAILABLE": "\n\n📅 Nächster Test verfügbar ab: <b>{date}</b>",
+    "REFERRAL_REWARD_ROW": "🎁 Belohnung alle <b>{threshold} {mode}</b>: <b>{reward}</b> persönlicher Code\n📊 Fortschritt: <b>{progress} / {threshold}</b>",
+    "REFERRAL_LOCK_NOTE": "\n🔒 <i>Sie haben noch einen ungenutzten Bonuscode; lösen Sie ihn zuerst ein, um den nächsten Meilenstein freizuschalten.</i>",
+    "REFERRAL_DISABLED": "ℹ️ Das Empfehlungsprogramm ist derzeit deaktiviert.",
+    "REFERRAL_MODE_SIGNUP": "Registrierungen",
+    "REFERRAL_MODE_PURCHASE": "Erstkäufe",
+    "DEFAULT_SUPPORT_CONTACT": "👤 Admin-ID: <code>{admin_id}</code>",
+    "INVALID_TOPUP_AMOUNT": "⚠️ Bitte geben Sie mindestens 1.000 Toman als Zahl ein (z. B. 150000).",
+    "INVALID_RECEIPT_INPUT": "⚠️ Bitte senden Sie ein Belegfoto oder eine Referenznummer.",
+    "RECEIPT_APPROVED_USER": "✅ <b>Ihr Zahlungsbeleg (#{receipt_id}) wurde bestätigt!</b>\n\n💰 Gutgeschrieben: <b>{amount:,} Toman</b>\n👛 Neues Guthaben: <b>{balance:,} Toman</b>",
+    "RECEIPT_REJECTED_USER": "❌ <b>Ihr Zahlungsbeleg (#{receipt_id}) wurde abgelehnt.</b>\n💰 Betrag: {amount:,} Toman\n📝 Grund: {reason}\n\nBitte prüfen Sie die Angaben oder kontaktieren Sie den Support.",
+    "LOW_TIME_ALERT": "⏳ <b>Abo läuft bald ab!</b>\n\nFür Ihren Dienst <code>{name}</code> verbleiben weniger als <b>24 Stunden</b>.\nVerlängern Sie rechtzeitig, um eine Unterbrechung zu vermeiden.",
+    "LOW_VOL_ALERT": "📦 <b>Wenig Datenvolumen übrig!</b>\n\nFür Ihren Dienst <code>{name}</code> ist weniger als <b>1 GB</b> übrig (Rest: <b>{rem}</b>).\nBitte erneuern oder kaufen Sie ein neues Paket.",
+    "DC_ERR_INVALID": "❌ Rabattcode ist ungültig oder deaktiviert.",
+    "DC_ERR_OWNER_ONLY": "⛔ Dieser Code ist personengebunden und nur für den Inhaber gültig.",
+    "DC_ERR_NOT_STARTED": "⏳ Dieser Rabattcode ist noch nicht aktiv.",
+    "DC_ERR_EXPIRED": "⌛ Dieser Rabattcode ist abgelaufen.",
+    "DC_ERR_MAX_USES": "⚠️ Das Nutzungslimit dieses Codes wurde erreicht.",
+    "DC_ERR_FIRST_ONLY": "⚠️ Dieser Code gilt nur für Erstkäufe neuer Nutzer.",
+    "DC_ERR_ALREADY_USED": "⚠️ Sie haben diesen Rabattcode bereits verwendet.",
+    "DC_ERR_CONFIG_TYPE_ONLY": "⚠️ Dieser Code gilt nur für den Config-Typ «{ct_name}».",
+    "DC_ERR_MIN_PURCHASE": "⚠️ Mindestbestellwert für diesen Code: {amount} Toman.",
+    "DC_ERR_NO_CUSTOMER": "❌ Kundenkonto nicht gefunden.",
+    "DC_FREE_LABEL": "1 Gratis-Kauf",
+    "DC_PERCENT_LABEL": "{value}% Rabatt",
+    "DC_FIXED_LABEL": "{amount} Toman Rabatt",
+    "DC_CT_SCOPE_SUFFIX": "{base} (Nur für «{ct_name}»)",
+    "DC_NOTIFY_REASON_REF": "🎉 Glückwunsch! Für Ihren Empfehlungs-Meilenstein",
+    "DC_NOTIFY_REASON_GIFT": "🎁 Ein persönlicher Geschenk-/Rabattcode",
+    "DC_NOTIFY_MSG": "{reason} wurde für Ihr Konto erstellt:\n\n🎟 Code: <code>{code}</code>\n💰 Vorteil: <b>{label}</b>\n\nDieser Code gilt ausschließlich für Ihr Konto.",
+    "DC_NOTIFY_LOCK_NOTE": "\n💡 Hinweis: Der nächste Empfehlungsbonus wird nach Einlösung dieses Codes freigeschaltet.",
+    "PROMOS_HEADER": "🎁 <b>Aktive Aktionen & Angebote:</b>\n",
+    "PROMO_FIRST_PURCHASE": "🎊 Auto-Erstkauf-Rabatt: <b>{val}</b>",
+    "PROMO_CODE_LINE": "🎟 Code <code>{code}</code> — <b>{val}</b>{tag}",
+    "PROMO_PERSONAL_TAG": " (Exklusiv für Sie)",
+    "PROMO_REFERRAL_LINE": "🤝 Einladen & Sparen: <b>{reward}</b> alle <b>{threshold} {mode}</b>!",
+    "ERR_START_FIRST": "❌ Bitte senden Sie zuerst /start.",
+    "ERR_CONFIG_TYPE_INACTIVE": "⚠️ Config-Typ nicht gefunden oder deaktiviert.",
+    "ERR_PACKAGE_NOT_FOUND": "⚠️ Ausgewähltes Paket nicht verfügbar.",
+    "ERR_CUSTOM_GB_DISABLED": "⚠️ Wunsch-Traffic ist für diese Kategorie deaktiviert.",
+    "ERR_INVALID_VOLUME_RANGE": "⚠️ Volumen muss zwischen {min_gb:g} und {max_gb:g} GB liegen.",
+    "ERR_NO_INBOUNDS": "⚠️ Dieser Kategorie sind noch keine Inbounds zugeordnet.",
+    "ERR_NO_VALID_INBOUNDS": "⚠️ Verknüpfte Inbounds wurden auf dem 3x-ui-Panel nicht gefunden.",
+    "ERR_INVALID_DISCOUNT": "Rabattcode ist ungültig.",
+    "ERR_INSUFFICIENT_BALANCE": "⚠️ Guthaben nicht ausreichend!\n💳 Zu zahlen: <b>{final_price:,} Toman</b>\n👛 Guthaben: <b>{balance:,} Toman</b>",
+    "ERR_INSUFFICIENT_BALANCE_SHORT": "⚠️ Nicht genügend Guthaben.",
+    "ERR_TEST_DISABLED": "⚠️ Test-Accounts sind für diese Kategorie deaktiviert.",
+    "ERR_TEST_LIMIT": "⚠️ Sie haben Ihren Test-Account bereits erhalten; die Wartezeit ist noch nicht abgelaufen.",
+    "ERR_NO_TEST_INBOUNDS": "⚠️ Keine Test-Inbounds konfiguriert.",
+    "ERR_NO_VALID_TEST_INBOUNDS": "⚠️ Konfigurierte Test-Inbounds auf dem Panel nicht gefunden.",
+    "SERVER_STATUS_CARD": (
+        "📡 <b>Serverressourcen & Panel-Status:</b>\n\n"
+        "🖥 <b>Bot-Host-Server:</b>\n"
+        "🔹 CPU-Auslastung: <b>{host_cpu_percent}%</b> ({host_cpu_cores} Kerne)\n"
+        "🔹 Arbeitsspeicher (RAM): <b>{host_ram_used} / {host_ram_total}</b> (<b>{host_ram_percent}%</b>)\n"
+        "🔹 Speicherplatz: <b>{host_disk_used} / {host_disk_total}</b> (<b>{host_disk_percent}%</b>)\n"
+        "🔹 Bot-RAM-Verbrauch: <b>{bot_ram_mb} MB</b>\n"
+        "🔹 Server-Laufzeit: <b>{host_uptime}</b>\n\n"
+        "🌐 <b>Remote 3x-ui-Panel:</b>\n"
+        "🔹 Panel-Version: <b>{panel_version}</b>\n"
+        "🔹 Xray-Version: <b>{xray_version}</b>\n"
+        "🔹 Verbindung: <b>{conn_status}</b>\n"
+        "🔹 Panel-CPU: <b>{cpu_percent}%</b>\n"
+        "🔹 Panel-RAM: <b>{mem_used} / {mem_total}</b>\n"
+        "🔹 Inbounds gesamt: <b>{inbounds_count} Inbounds</b>\n"
+        "🔹 Letzter Abgleich: <b>{last_sync}</b>"
+    ),
+    "PANEL_ONLINE": "🟢 Online & Verbunden",
+    "PANEL_OFFLINE": "🔴 Offline oder Nicht Erreichbar",
+    "ADMINS_LIST_TITLE": "👥 <b>Bot-Administratoren</b>\nAdmins hinzufügen, umschalten oder entfernen:",
+    "ADMIN_ADDED_SUCCESS": "✅ Nutzer <code>{id}</code> als Admin hinzugefügt.",
+    "CANNOT_REMOVE_SUPER": "⛔ Haupt-Administrator kann nicht entfernt werden.",
+    "ADMIN_STATUS_CHANGED": "✅ Admin-Status aktualisiert.",
+    "ADMIN_DELETED_SUCCESS": "🗑 Admin entfernt und Nutzer übertragen.",
+    "BILLING_TITLE": "🧾 <b>Abrechnungsbereich</b>\nKategorie wählen:",
+    "BILLING_SUMMARY_CHAT": (
+        "🧾 <b>Aktuelle Abrechnungsperiode ({section_fa})</b>\n\n"
+        "👥 Nutzer: <b>{users_count}</b>\n"
+        "📦 Zugewiesen gesamt: <b>{total_allocated_gb} GB</b>\n"
+        "📈 Verbraucht gesamt: <b>{total_used_gb} GB</b>\n"
+        "📅 Periodenbeginn: <b>{started_at}</b>"
+    ),
+    "RESET_BILLING_CHOOSE_SECTION": "⚠️ <b>Abrechnungsperiode schließen & archivieren</b>\nBereich wählen:",
+}

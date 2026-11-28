@@ -23,9 +23,10 @@ from bot.services.billing import BillingService
 from bot.ui import texts_fa
 from bot.ui.formatters import (
     format_bytes,
-    format_jalali_date,
+    format_date_localized,
     to_persian_digits,
 )
+from bot.ui.i18n import tr
 from bot.ui.keyboards import (
     admins_list_keyboard,
     archived_periods_keyboard,
@@ -51,17 +52,18 @@ async def handle_admin_panel(
     is_super_admin: bool,
     state: FSMContext,
     is_admin: bool = False,
+    lang: str = "fa",
 ) -> None:
 
     if not (is_admin or is_super_admin):
-        await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await callback.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
     await state.clear()
     await safe_edit_message(
         callback,
-        texts_fa.ADMIN_PANEL_TITLE,
-        reply_markup=store_admin_dashboard_keyboard(is_super_admin=is_super_admin),
+        tr(lang, "ADMIN_PANEL_TITLE"),
+        reply_markup=store_admin_dashboard_keyboard(is_super_admin=is_super_admin, lang=lang),
     )
 
 
@@ -151,10 +153,11 @@ async def handle_admins_list(
     is_super_admin: bool,
     db_manager: DatabaseManager,
     admin: Admin,
+    lang: str = "fa",
 ) -> None:
 
     if not is_super_admin:
-        await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await callback.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
     page = int(callback.data.split(":")[2])
@@ -172,12 +175,13 @@ async def handle_admins_list(
 
     await safe_edit_message(
         callback,
-        texts_fa.ADMINS_LIST_TITLE,
+        tr(lang, "ADMINS_LIST_TITLE"),
         reply_markup=admins_list_keyboard(
             page_admins,
             super_admin_id=admin.telegram_id,
             page=page,
             total_pages=total_pages,
+            lang=lang,
         ),
     )
 
@@ -188,10 +192,11 @@ async def handle_admin_toggle(
     is_super_admin: bool,
     db_manager: DatabaseManager,
     admin: Admin,
+    lang: str = "fa",
 ) -> None:
 
     if not is_super_admin:
-        await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await callback.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
     parts = callback.data.split(":")
@@ -199,7 +204,7 @@ async def handle_admin_toggle(
     page = int(parts[3])
 
     if target_id == admin.telegram_id:
-        await callback.answer(texts_fa.CANNOT_REMOVE_SUPER, show_alert=True)
+        await callback.answer(tr(lang, "CANNOT_REMOVE_SUPER"), show_alert=True)
         return
 
     async with db_manager.session() as session:
@@ -216,7 +221,7 @@ async def handle_admin_toggle(
                 target=str(target_id),
                 details=f"Active set to {new_active}",
             )
-            await callback.answer(texts_fa.ADMIN_STATUS_CHANGED, show_alert=False)
+            await callback.answer(tr(lang, "ADMIN_STATUS_CHANGED"), show_alert=False)
 
     async with db_manager.session() as session:
         admin_repo = AdminRepository(session)
@@ -230,12 +235,13 @@ async def handle_admin_toggle(
 
     await safe_edit_message(
         callback,
-        texts_fa.ADMINS_LIST_TITLE,
+        tr(lang, "ADMINS_LIST_TITLE"),
         reply_markup=admins_list_keyboard(
             page_admins,
             super_admin_id=admin.telegram_id,
             page=page,
             total_pages=total_pages,
+            lang=lang,
         ),
     )
 
@@ -246,10 +252,11 @@ async def handle_admin_delete(
     is_super_admin: bool,
     db_manager: DatabaseManager,
     admin: Admin,
+    lang: str = "fa",
 ) -> None:
 
     if not is_super_admin:
-        await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await callback.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
     parts = callback.data.split(":")
@@ -257,7 +264,7 @@ async def handle_admin_delete(
     page = int(parts[3]) if len(parts) > 3 else 1
 
     if target_id == admin.telegram_id:
-        await callback.answer(texts_fa.CANNOT_REMOVE_SUPER, show_alert=True)
+        await callback.answer(tr(lang, "CANNOT_REMOVE_SUPER"), show_alert=True)
         return
 
     async with db_manager.session() as session:
@@ -272,7 +279,7 @@ async def handle_admin_delete(
             details="Transferred all users to super admin",
         )
 
-    await callback.answer(texts_fa.ADMIN_DELETED_SUCCESS, show_alert=True)
+    await callback.answer(tr(lang, "ADMIN_DELETED_SUCCESS"), show_alert=True)
 
     async with db_manager.session() as session:
         admin_repo = AdminRepository(session)
@@ -286,12 +293,13 @@ async def handle_admin_delete(
 
     await safe_edit_message(
         callback,
-        texts_fa.ADMINS_LIST_TITLE,
+        tr(lang, "ADMINS_LIST_TITLE"),
         reply_markup=admins_list_keyboard(
             page_admins,
             super_admin_id=admin.telegram_id,
             page=page,
             total_pages=total_pages,
+            lang=lang,
         ),
     )
 
@@ -558,7 +566,7 @@ async def handle_download_archive(
 
     doc = FSInputFile(period.excel_path)
     sec_fa = "تانل" if period.section == "tunnel" else "عادی"
-    date_str = format_jalali_date(period.closed_at, include_time=False)
+    date_str = format_date_localized(period.closed_at, include_time=False)
     caption = f"📁 آرشیو صورتحساب {sec_fa} - {date_str}"
 
     if callback.message:
@@ -566,10 +574,22 @@ async def handle_download_archive(
     await callback.answer()
 
 
-def _format_uptime(seconds: int) -> str:
+def _format_uptime(seconds: int, lang: str = "fa") -> str:
     days, rem = divmod(max(0, seconds), 86400)
     hours, rem = divmod(rem, 3600)
     minutes = max(1, rem // 60)
+    if lang == "en":
+        if days > 0:
+            return f"{days}d {hours}h"
+        if hours > 0:
+            return f"{hours}h {minutes}m"
+        return f"{minutes}m"
+    if lang == "de":
+        if days > 0:
+            return f"{days}T {hours}Std"
+        if hours > 0:
+            return f"{hours}Std {minutes}Min"
+        return f"{minutes}Min"
     if days > 0:
         return to_persian_digits(f"{days} روز و {hours} ساعت")
     if hours > 0:
@@ -577,24 +597,25 @@ def _format_uptime(seconds: int) -> str:
     return to_persian_digits(f"{minutes} دقیقه")
 
 
-async def get_host_resource_stats() -> dict[str, str]:
+async def get_host_resource_stats(lang: str = "fa") -> dict[str, str]:
     cpu_pct = await asyncio.to_thread(psutil.cpu_percent, 0.15)
     cpu_cores = psutil.cpu_count(logical=True) or 1
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage(os.path.abspath(os.sep))
     proc_rss = psutil.Process(os.getpid()).memory_info().rss
     uptime_sec = max(0, int(time.time() - psutil.boot_time()))
+    num = to_persian_digits if lang == "fa" else str
     return {
-        "host_cpu_percent": to_persian_digits(f"{cpu_pct:.1f}"),
-        "host_cpu_cores": to_persian_digits(cpu_cores),
-        "host_ram_used": format_bytes(vm.used),
-        "host_ram_total": format_bytes(vm.total),
-        "host_ram_percent": to_persian_digits(f"{vm.percent:.1f}"),
-        "host_disk_used": format_bytes(disk.used),
-        "host_disk_total": format_bytes(disk.total),
-        "host_disk_percent": to_persian_digits(f"{disk.percent:.1f}"),
-        "bot_ram_mb": to_persian_digits(f"{proc_rss / (1024 * 1024):.1f}"),
-        "host_uptime": _format_uptime(uptime_sec),
+        "host_cpu_percent": num(f"{cpu_pct:.1f}"),
+        "host_cpu_cores": num(cpu_cores),
+        "host_ram_used": format_bytes(vm.used, lang=lang),
+        "host_ram_total": format_bytes(vm.total, lang=lang),
+        "host_ram_percent": num(f"{vm.percent:.1f}"),
+        "host_disk_used": format_bytes(disk.used, lang=lang),
+        "host_disk_total": format_bytes(disk.total, lang=lang),
+        "host_disk_percent": num(f"{disk.percent:.1f}"),
+        "bot_ram_mb": num(f"{proc_rss / (1024 * 1024):.1f}"),
+        "host_uptime": _format_uptime(uptime_sec, lang=lang),
     }
 
 
@@ -604,13 +625,14 @@ async def handle_server_status(
     is_super_admin: bool,
     panel_client: PanelClient,
     is_admin: bool = False,
+    lang: str = "fa",
 ) -> None:
 
     if not (is_admin or is_super_admin):
-        await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await callback.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
-    conn_status = texts_fa.PANEL_ONLINE
+    conn_status = tr(lang, "PANEL_ONLINE")
     panel_version = "—"
     xray_version = "—"
     cpu_percent = "—"
@@ -623,20 +645,23 @@ async def handle_server_status(
         status = await adapter.get_server_status()
         inbounds = await adapter.list_inbounds()
 
+        num = to_persian_digits if lang == "fa" else str
         panel_version = status.panel_version
         xray_version = status.xray_version
-        cpu_percent = to_persian_digits(f"{status.cpu:.1f}")
-        mem_used_str = format_bytes(status.mem_current)
-        mem_total_str = format_bytes(status.mem_total)
-        inbounds_count = to_persian_digits(len(inbounds))
+        cpu_percent = num(f"{status.cpu:.1f}")
+        mem_used_str = format_bytes(status.mem_current, lang=lang)
+        mem_total_str = format_bytes(status.mem_total, lang=lang)
+        inbounds_count = num(len(inbounds))
     except Exception as e:
         logger.warning("Error fetching server status: %s", e)
-        conn_status = texts_fa.PANEL_OFFLINE
+        conn_status = tr(lang, "PANEL_OFFLINE")
 
-    host_stats = await get_host_resource_stats()
-    last_sync = format_jalali_date(datetime.now(timezone.utc))
+    host_stats = await get_host_resource_stats(lang=lang)
+    last_sync = format_date_localized(datetime.now(timezone.utc), lang=lang)
 
-    text = texts_fa.SERVER_STATUS_CARD.format(
+    text = tr(
+        lang,
+        "SERVER_STATUS_CARD",
         **host_stats,
         panel_version=panel_version,
         xray_version=xray_version,
@@ -651,5 +676,5 @@ async def handle_server_status(
     await safe_edit_message(
         callback,
         text,
-        reply_markup=server_status_keyboard(),
+        reply_markup=server_status_keyboard(lang=lang),
     )

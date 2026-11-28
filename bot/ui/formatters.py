@@ -11,13 +11,13 @@ def to_persian_digits(val: str | int | float) -> str:
     return str(val).translate(PERSIAN_DIGITS_MAP)
 
 
-def format_bytes(bytes_count: int, use_persian_digits: bool = True) -> str:
+def format_bytes(bytes_count: int, use_persian_digits: bool = True, lang: str = "fa") -> str:
 
     if bytes_count < 0:
         bytes_count = 0
     gb = bytes_count / BYTES_PER_GB
     formatted = f"{gb:.2f} GB"
-    if use_persian_digits:
+    if use_persian_digits and lang == "fa":
         return to_persian_digits(formatted)
     return formatted
 
@@ -32,18 +32,42 @@ def gb_to_bytes(gb: float | int) -> int:
     return int(round(gb * BYTES_PER_GB))
 
 
-def format_remaining_time(expiry_at: datetime) -> str:
+def format_remaining_time(expiry_at: datetime, lang: str = "fa") -> str:
 
     now = datetime.now(timezone.utc)
     if expiry_at.tzinfo is None:
         expiry_at = expiry_at.replace(tzinfo=timezone.utc)
 
     if now >= expiry_at:
+        if lang == "en":
+            return "Expired"
+        if lang == "de":
+            return "Abgelaufen"
         return "منقضی شده"
 
     diff = expiry_at - now
     days = diff.days
     hours = diff.seconds // 3600
+
+    if lang == "en":
+        if days > 0 and hours > 0:
+            return f"{days}d {hours}h"
+        if days > 0:
+            return f"{days}d"
+        if hours > 0:
+            return f"{hours}h"
+        minutes = max(1, (diff.seconds % 3600) // 60)
+        return f"{minutes}m"
+
+    if lang == "de":
+        if days > 0 and hours > 0:
+            return f"{days}T {hours}Std"
+        if days > 0:
+            return f"{days}T"
+        if hours > 0:
+            return f"{hours}Std"
+        minutes = max(1, (diff.seconds % 3600) // 60)
+        return f"{minutes}Min"
 
     if days > 0 and hours > 0:
         res = f"{days} روز و {hours} ساعت"
@@ -76,7 +100,21 @@ def format_jalali_date(dt: datetime | None, include_time: bool = True) -> str:
     return to_persian_digits(formatted)
 
 
-def format_progress_bar(used_bytes: int, total_bytes: int, length: int = 10) -> str:
+def format_date_localized(dt: datetime | None, lang: str = "fa", include_time: bool = True) -> str:
+    if lang == "fa":
+        return format_jalali_date(dt, include_time=include_time)
+    if dt is None:
+        return "—"
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    if include_time:
+        return dt.strftime("%Y-%m-%d %H:%M UTC")
+    return dt.strftime("%Y-%m-%d")
+
+
+def format_progress_bar(
+    used_bytes: int, total_bytes: int, length: int = 10, lang: str = "fa"
+) -> str:
 
     if total_bytes <= 0:
         percent = 0.0
@@ -87,8 +125,15 @@ def format_progress_bar(used_bytes: int, total_bytes: int, length: int = 10) -> 
     empty = length - filled
 
     bar = ("▓" * filled) + ("░" * empty)
-    pct_text = to_persian_digits(f"{int(round(percent))}%")
+    pct_val = f"{int(round(percent))}%"
+    pct_text = to_persian_digits(pct_val) if lang == "fa" else pct_val
     return f"{bar} {pct_text}"
+
+
+def format_toman_localized(amount: int, lang: str = "fa") -> str:
+    if lang in ("en", "de"):
+        return f"{amount:,} Toman"
+    return f"{amount:,} تومان"
 
 
 def split_long_message(text: str, max_length: int = 4000) -> list[str]:

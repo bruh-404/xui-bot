@@ -305,3 +305,67 @@ async def test_auth_middleware_added_admin_access_and_deactivation(tmp_path):
     mock_cb.answer.assert_called_once_with(texts_fa.ACCESS_DENIED, show_alert=True)
 
     await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_i18n_en_fa_de_switching_and_middleware_and_formatters(tmp_path):
+    from aiogram.types import CallbackQuery
+
+    from bot.db.session import DatabaseManager
+    from bot.db.store_repository import CustomerRepository
+    from bot.ui.formatters import format_date_localized, format_progress_bar
+    from bot.ui.i18n import tr
+    from bot.ui.keyboards import customer_menu_keyboard, language_selector_keyboard
+
+    assert tr("en", "BTN_CUST_BUY") == "🛒 Buy Service / Plan"
+    assert tr("de", "BTN_CUST_BUY") == "🛒 Dienst / Paket kaufen"
+    assert tr("fa", "BTN_CUST_BUY") == texts_fa.BTN_CUST_BUY
+    assert format_bytes(1024**3, lang="en") == "1.00 GB"
+    assert format_bytes(1024**3, lang="de") == "1.00 GB"
+    assert (
+        format_remaining_time(datetime.now(timezone.utc) - timedelta(seconds=1), lang="en")
+        == "Expired"
+    )
+    assert (
+        format_remaining_time(datetime.now(timezone.utc) - timedelta(seconds=1), lang="de")
+        == "Abgelaufen"
+    )
+    assert format_progress_bar(50, 100, lang="de").endswith("50%")
+    assert "UTC" in format_date_localized(datetime.now(timezone.utc), lang="en")
+
+    en_kb = customer_menu_keyboard(is_super_admin=False, lang="en")
+    de_kb = customer_menu_keyboard(is_super_admin=False, lang="de")
+    assert len(en_kb.inline_keyboard) == 3
+    assert en_kb.inline_keyboard[0][0].text == "🛒 Buy Service / Plan"
+    assert de_kb.inline_keyboard[0][0].text == "🛒 Dienst / Paket kaufen"
+    lang_kb = language_selector_keyboard(current_lang="de", lang="de")
+    assert any(b.callback_data == "set_lang:en" for r in lang_kb.inline_keyboard for b in r)
+
+    db_path = tmp_path / "i18n_test.db"
+    manager = DatabaseManager(f"sqlite:///{db_path}")
+    await manager.init_db(super_admin_id=999999999)
+
+    middleware = AuthMiddleware(manager, super_admin_id=999999999)
+    en_user = MagicMock(id=444555666, username="john", full_name="John", language_code="en-US")
+    mock_handler = AsyncMock(return_value="ok")
+    mock_cb = MagicMock(spec=CallbackQuery)
+    mock_cb.data = "cust:wallet"
+    mock_cb.answer = AsyncMock()
+
+    data = {"event_from_user": en_user}
+    res = await middleware(mock_handler, mock_cb, data)
+    assert res == "ok"
+    assert data["lang"] == "en"
+
+    async with manager.session() as session:
+        new_lang = await CustomerRepository(session).set_language(444555666, "de")
+    assert new_lang == "de"
+
+    mock_cb.data = "adm:discounts"
+    data_de = {"event_from_user": en_user}
+    blocked = await middleware(mock_handler, mock_cb, data_de)
+    assert blocked is None
+    assert data_de["lang"] == "de"
+    mock_cb.answer.assert_called_once_with(tr("de", "ACCESS_DENIED"), show_alert=True)
+
+    await manager.close()

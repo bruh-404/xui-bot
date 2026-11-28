@@ -254,6 +254,11 @@ class EnforcerService:
                             and not user.is_test
                             and self.bot is not None
                         ):
+                            from bot.db.store_repository import CustomerRepository
+                            from bot.ui.i18n import tr
+
+                            cust = await CustomerRepository(session).get_by_id(user.customer_tg_id)
+                            cust_lang = cust.language if cust else "fa"
                             sec_remaining = (user_exp - now).total_seconds()
                             if (
                                 not user.low_time_notified
@@ -263,12 +268,7 @@ class EnforcerService:
                                 try:
                                     await self.bot.send_message(
                                         chat_id=user.customer_tg_id,
-                                        text=(
-                                            f"⏳ <b>یادآوری اتمام اشتراک!</b>\n\n"
-                                            f"کمتر از <b>۱ روز (۲۴ ساعت)</b> تا پایان اعتبار سرویس "
-                                            f"<code>{user.name}</code> باقی مانده است.\n"
-                                            "برای جلوگیری از قطع اتصال، از منوی ربات اقدام به تمدید یا خرید مجدد فرمایید."
-                                        ),
+                                        text=tr(cust_lang, "LOW_TIME_ALERT", name=user.name),
                                         parse_mode="HTML",
                                     )
                                     await user_repo.update_tracking_fields(
@@ -288,12 +288,11 @@ class EnforcerService:
                                     try:
                                         await self.bot.send_message(
                                             chat_id=user.customer_tg_id,
-                                            text=(
-                                                f"📦 <b>هشدار اتمام حجم سرویس!</b>\n\n"
-                                                f"کمتر از <b>۱ گیگابایت</b> از حجم سرویس "
-                                                f"<code>{user.name}</code> باقی مانده است "
-                                                f"(باقی‌مانده: <b>{format_bytes(rem_bytes)}</b>).\n"
-                                                "برای جلوگیری از قطع شدن، سرویس جدید تهیه کنید."
+                                            text=tr(
+                                                cust_lang,
+                                                "LOW_VOL_ALERT",
+                                                name=user.name,
+                                                rem=format_bytes(rem_bytes, lang=cust_lang),
                                             ),
                                             parse_mode="HTML",
                                         )

@@ -20,6 +20,7 @@ from bot.db.store_repository import (
     CustomerRepository,
     DiscountRepository,
 )
+from bot.ui.i18n import tr
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -64,15 +65,16 @@ def format_discount_label(
     discount_type: str,
     value: int,
     target_ct_name: str | None = None,
+    lang: str = "fa",
 ) -> str:
     if discount_type == DiscountType.FREE_CONFIG.value:
-        base = "یک خرید رایگان"
+        base = tr(lang, "DC_FREE_LABEL")
     elif discount_type == DiscountType.PERCENT.value:
-        base = f"{value}٪ تخفیف"
+        base = tr(lang, "DC_PERCENT_LABEL", value=value)
     else:
-        base = f"{format_toman(value)} تومان تخفیف"
+        base = tr(lang, "DC_FIXED_LABEL", amount=format_toman(value))
     if target_ct_name:
-        return f"{base} (مخصوص «{target_ct_name}»)"
+        return tr(lang, "DC_CT_SCOPE_SUFFIX", base=base, ct_name=target_ct_name)
     return base
 
 
@@ -88,78 +90,44 @@ class DiscountService:
         customer: Customer,
         gross_price_toman: int,
         config_type_id: int | None = None,
+        lang: str | None = None,
     ) -> tuple[bool, int, int, str | None, DiscountCode | None]:
 
+        use_lang = lang or getattr(customer, "language", "fa") or "fa"
         disc_repo = DiscountRepository(session)
         dc = await disc_repo.get_by_code(code_str)
 
         if not dc or not dc.is_active:
-            return (
-                False,
-                0,
-                gross_price_toman,
-                "❌ کد تخفیف واردشده معتبر نیست یا غیرفعال شده است.",
-                None,
-            )
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_INVALID"), None
 
         if dc.owner_tg_id is not None and dc.owner_tg_id != customer.telegram_id:
-            return (
-                False,
-                0,
-                gross_price_toman,
-                "⛔ این کد تخفیف اختصاصی بوده و فقط روی حساب کاربری صاحب آن قابل استفاده است.",
-                None,
-            )
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_OWNER_ONLY"), None
 
         now = utc_now()
         vf = _ensure_utc(dc.valid_from)
         vu = _ensure_utc(dc.valid_until)
         if vf and now < vf:
-            return (
-                False,
-                0,
-                gross_price_toman,
-                "⏳ زمان استفاده از این کد تخفیف هنوز شروع نشده است.",
-                None,
-            )
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_NOT_STARTED"), None
         if vu and now > vu:
-            return (
-                False,
-                0,
-                gross_price_toman,
-                "⌛ مهلت استفاده از این کد تخفیف به پایان رسیده است.",
-                None,
-            )
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_EXPIRED"), None
 
         if dc.used_count >= dc.max_uses:
-            return (
-                False,
-                0,
-                gross_price_toman,
-                "⚠️ ظرفیت استفاده از این کد تخفیف تکمیل شده است.",
-                None,
-            )
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_MAX_USES"), None
 
         if dc.is_first_purchase_only and customer.has_purchased:
-            return (
-                False,
-                0,
-                gross_price_toman,
-                "⚠️ این کد تخفیف فقط مخصوص اولین خرید کاربران جدید است.",
-                None,
-            )
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_FIRST_ONLY"), None
 
         if await disc_repo.has_customer_used_code(dc.id, customer.telegram_id):
-            return False, 0, gross_price_toman, "⚠️ شما قبلاً از این کد تخفیف استفاده کرده‌اید.", None
+            return False, 0, gross_price_toman, tr(use_lang, "DC_ERR_ALREADY_USED"), None
 
         if dc.target_config_type_id is not None and config_type_id != dc.target_config_type_id:
             target_ct = await ConfigTypeRepository(session).get_by_id(dc.target_config_type_id)
-            ct_name = target_ct.name if target_ct else "نوع کانفیگ مشخص‌شده"
+            ct_name = target_ct.name if target_ct else "Config"
             return (
                 False,
                 0,
                 gross_price_toman,
-                f"⚠️ این کد تخفیف فقط برای خرید از نوع «{ct_name}» معتبر است.",
+                tr(use_lang, "DC_ERR_CONFIG_TYPE_ONLY", ct_name=ct_name),
                 None,
             )
 
@@ -168,7 +136,7 @@ class DiscountService:
                 False,
                 0,
                 gross_price_toman,
-                f"⚠️ حداقل مبلغ خرید برای این کد {format_toman(dc.min_purchase_toman)} تومان است.",
+                tr(use_lang, "DC_ERR_MIN_PURCHASE", amount=format_toman(dc.min_purchase_toman)),
                 None,
             )
 
@@ -184,19 +152,21 @@ class DiscountService:
         customer_tg_id: int,
         gross_price_toman: int,
         config_type_id: int | None = None,
+        lang: str | None = None,
     ) -> tuple[bool, int, int, str | None]:
 
         async with self.db_manager.session() as session:
             cust_repo = CustomerRepository(session)
             customer = await cust_repo.get_by_id(customer_tg_id)
             if not customer:
-                return False, 0, gross_price_toman, "❌ حساب کاربری یافت نشد."
+                return False, 0, gross_price_toman, tr(lang or "fa", "DC_ERR_NO_CUSTOMER")
             ok, disc_amt, final_price, err, _ = await self.validate_code_in_session(
                 session,
                 code_str,
                 customer,
                 gross_price_toman,
                 config_type_id=config_type_id,
+                lang=lang or customer.language,
             )
             return ok, disc_amt, final_price, err
 
@@ -355,26 +325,22 @@ class DiscountService:
     ) -> None:
         if not self.bot:
             return
-        val_label = format_discount_label(dc.discount_type, dc.value, target_ct_name)
+        async with self.db_manager.session() as session:
+            cust = await CustomerRepository(session).get_by_id(telegram_id)
+        lang = cust.language if cust else "fa"
+        val_label = format_discount_label(dc.discount_type, dc.value, target_ct_name, lang=lang)
         reason = (
-            "🎉 تبریک! به‌خاطر تکمیل حد نصاب دعوت دوستان"
-            if is_referral
-            else "🎁 یک کد هدیه/تخفیف جدید"
+            tr(lang, "DC_NOTIFY_REASON_REF") if is_referral else tr(lang, "DC_NOTIFY_REASON_GIFT")
         )
-        msg = (
-            f"{reason} اختصاصی برای شما ایجاد شد:\n\n"
-            f"🎟 کد تخفیف: <code>{dc.code}</code>\n"
-            f"💰 اعتبار: <b>{val_label}</b>\n\n"
-            "این کد فقط روی حساب کاربری شما قابل استفاده است."
-        )
+        msg = tr(lang, "DC_NOTIFY_MSG", reason=reason, code=dc.code, label=val_label)
         if is_referral:
-            msg += "\n💡 توجه: جایزهٔ دعوت بعدی پس از استفاده از همین کد برای شما فعال می‌شود."
+            msg += tr(lang, "DC_NOTIFY_LOCK_NOTE")
         try:
             await self.bot.send_message(telegram_id, msg, parse_mode="HTML")
         except Exception as e:
             logger.warning("Failed sending new discount notification to %s: %s", telegram_id, e)
 
-    async def build_active_promos_summary(self, customer_tg_id: int) -> str:
+    async def build_active_promos_summary(self, customer_tg_id: int, lang: str = "fa") -> str:
         lines: list[str] = []
         async with self.db_manager.session() as session:
             settings = await BotSettingsRepository(session).get()
@@ -386,27 +352,37 @@ class DiscountService:
 
             if settings.first_purchase_discount_enabled and (not cust or not cust.has_purchased):
                 val_str = format_discount_label(
-                    settings.first_purchase_discount_type, settings.first_purchase_discount_value
+                    settings.first_purchase_discount_type,
+                    settings.first_purchase_discount_value,
+                    lang=lang,
                 )
-                lines.append(f"🎊 تخفیف خودکار خرید اول: <b>{val_str}</b>")
+                lines.append(tr(lang, "PROMO_FIRST_PURCHASE", val=val_str))
 
             for dc in codes[:5]:
                 ct_name = ct_map.get(dc.target_config_type_id) if dc.target_config_type_id else None
-                val_str = format_discount_label(dc.discount_type, dc.value, ct_name)
-                tag = " (اختصاصی شما)" if dc.owner_tg_id == customer_tg_id else ""
-                lines.append(f"🎟 کد <code>{dc.code}</code> — <b>{val_str}</b>{tag}")
+                val_str = format_discount_label(dc.discount_type, dc.value, ct_name, lang=lang)
+                tag = tr(lang, "PROMO_PERSONAL_TAG") if dc.owner_tg_id == customer_tg_id else ""
+                lines.append(tr(lang, "PROMO_CODE_LINE", code=dc.code, val=val_str, tag=tag))
 
             if settings.referral_enabled:
-                r_val = (
-                    f"{settings.referral_reward_value}٪"
-                    if settings.referral_reward_type == DiscountType.PERCENT.value
-                    else f"{format_toman(settings.referral_reward_value)} تومان"
+                r_val = format_discount_label(
+                    settings.referral_reward_type, settings.referral_reward_value, lang=lang
                 )
-                mode_fa = "عضویت" if settings.referral_mode == ReferralMode.SIGNUP.value else "خرید"
+                mode_str = (
+                    tr(lang, "REFERRAL_MODE_SIGNUP")
+                    if settings.referral_mode == ReferralMode.SIGNUP.value
+                    else tr(lang, "REFERRAL_MODE_PURCHASE")
+                )
                 lines.append(
-                    f"🤝 طرح دعوت: با هر <b>{settings.referral_threshold} {mode_fa}</b> موفق، کد تخفیف <b>{r_val}</b> بگیرید!"
+                    tr(
+                        lang,
+                        "PROMO_REFERRAL_LINE",
+                        threshold=settings.referral_threshold,
+                        mode=mode_str,
+                        reward=r_val,
+                    )
                 )
 
         if not lines:
             return ""
-        return "🎁 <b>تخفیف‌ها و جشنواره‌های فعال:</b>\n" + "\n".join(lines)
+        return tr(lang, "PROMOS_HEADER") + "\n".join(lines)

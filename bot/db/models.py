@@ -162,6 +162,7 @@ class Customer(Base):
     has_purchased: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     referral_progress_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     active_referral_discount_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    language: Mapped[str] = mapped_column(String(8), default="fa", nullable=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False

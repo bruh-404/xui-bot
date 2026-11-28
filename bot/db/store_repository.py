@@ -79,6 +79,7 @@ class CustomerRepository:
         username: str | None,
         full_name: str,
         referred_by_id: int | None = None,
+        language_code: str | None = None,
     ) -> tuple[Customer, bool]:
 
         existing = await self.get_by_id(telegram_id)
@@ -95,6 +96,8 @@ class CustomerRepository:
             if ref_user:
                 valid_referrer = ref_user.telegram_id
 
+        from bot.ui.i18n import normalize_lang
+
         customer = Customer(
             telegram_id=telegram_id,
             username=username,
@@ -102,10 +105,19 @@ class CustomerRepository:
             wallet_balance=0,
             referral_code=f"ref_{telegram_id}",
             referred_by_id=valid_referrer,
+            language=normalize_lang(language_code),
         )
         self.session.add(customer)
         await self.session.flush()
         return customer, True
+
+    async def set_language(self, telegram_id: int, lang: str) -> str:
+        from bot.ui.i18n import normalize_lang
+
+        norm = normalize_lang(lang)
+        stmt = update(Customer).where(Customer.telegram_id == telegram_id).values(language=norm)
+        await self.session.execute(stmt)
+        return norm
 
     async def count_referrals(self, referrer_id: int) -> int:
         stmt = select(func.count(Customer.telegram_id)).where(

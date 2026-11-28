@@ -28,7 +28,8 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 
 ## Hauptfunktionen
 
-### 1. Kunden-Storefront & Toman-Wallet
+### 1. Mehrsprachige Storefront (EN / FA / DE) & Toman-Wallet
+- **Dreispachige Bot-Oberfläche (`English · فارسی · Deutsch`):** Automatische Spracherkennung beim ersten `/start` sowie direkter Sprachumschalter über `/lang` oder den Menü-Button **`🌐 Sprache`** — übersetzt Menüs, Buttons, Checkout, Benachrichtigungen, Datumsformate und das Admin-Panel.
 - Automatische Speicherung jedes Nutzers bei `/start` in SQLite, sodass der Administrator jederzeit Rundsendungen (`text`, `photo`, `video`, `document`) an alle Nutzer verschicken kann.
 - Integriertes Toman-Wallet mit vom Administrator konfigurierbarer Bankkarte für Überweisungen.
 - Foto- oder Textbelege werden automatisch an einen Verifizierungskanal mit Inline-Buttons für `Accept` und `Reject` weitergeleitet.
@@ -103,6 +104,8 @@ xui-bot/
 │   │   └── wallet.py
 │   └── ui/
 │       ├── formatters.py
+│       ├── i18n.py
+│       ├── i18n_data.py
 │       ├── keyboards.py
 │       ├── qr.py
 │       └── texts_fa.py

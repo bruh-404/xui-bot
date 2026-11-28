@@ -6,8 +6,8 @@ from aiogram.types import BufferedInputFile, CallbackQuery
 from bot.db.models import Admin
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.billing import BillingService
-from bot.ui import texts_fa
-from bot.ui.formatters import format_bytes, format_jalali_date, to_persian_digits
+from bot.ui.formatters import format_bytes, format_date_localized, to_persian_digits
+from bot.ui.i18n import section_label, tr
 from bot.ui.keyboards import billing_menu_keyboard, billing_section_keyboard
 
 logger = logging.getLogger(__name__)
@@ -16,12 +16,12 @@ router = Router(name="billing")
 
 
 @router.callback_query(F.data == "nav:billing")
-async def handle_billing_menu(callback: CallbackQuery) -> None:
+async def handle_billing_menu(callback: CallbackQuery, lang: str = "fa") -> None:
 
     await safe_edit_message(
         callback,
-        texts_fa.BILLING_TITLE,
-        reply_markup=billing_menu_keyboard(),
+        tr(lang, "BILLING_TITLE"),
+        reply_markup=billing_menu_keyboard(lang=lang),
     )
 
 
@@ -31,10 +31,11 @@ async def handle_billing_section(
     admin: Admin,
     is_super_admin: bool,
     billing_service: BillingService,
+    lang: str = "fa",
 ) -> None:
 
     section = callback.data.split(":")[1]
-    section_fa = "تانل" if section == "tunnel" else "عادی"
+    section_str = section_label(section, lang)
 
     try:
         summary = await billing_service.get_active_billing_summary(
@@ -43,22 +44,29 @@ async def handle_billing_section(
             is_super_admin=is_super_admin,
         )
 
-        text = texts_fa.BILLING_SUMMARY_CHAT.format(
-            section_fa=section_fa,
-            users_count=to_persian_digits(summary["users_count"]),
-            total_allocated_gb=format_bytes(summary["total_allocated_bytes"]),
-            total_used_gb=format_bytes(summary["total_used_bytes"]),
-            started_at=format_jalali_date(summary["started_at"]),
+        u_cnt = (
+            to_persian_digits(summary["users_count"])
+            if lang == "fa"
+            else str(summary["users_count"])
+        )
+        text = tr(
+            lang,
+            "BILLING_SUMMARY_CHAT",
+            section_fa=section_str,
+            users_count=u_cnt,
+            total_allocated_gb=format_bytes(summary["total_allocated_bytes"], lang=lang),
+            total_used_gb=format_bytes(summary["total_used_bytes"], lang=lang),
+            started_at=format_date_localized(summary["started_at"], lang=lang),
         )
 
         await safe_edit_message(
             callback,
             text,
-            reply_markup=billing_section_keyboard(section),
+            reply_markup=billing_section_keyboard(section, lang=lang),
         )
     except Exception as e:
         logger.exception("Error loading billing summary: %s", e)
-        await callback.answer(texts_fa.PANEL_COMMUNICATION_ERROR, show_alert=True)
+        await callback.answer(tr(lang, "PANEL_COMMUNICATION_ERROR"), show_alert=True)
 
 
 @router.callback_query(F.data.startswith("bill_excel:"))

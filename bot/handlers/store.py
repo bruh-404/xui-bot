@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
-from bot.db.models import Customer, DiscountType, ReferralMode
+from bot.db.models import Customer, ReferralMode
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import (
     BotSettingsRepository,
@@ -14,16 +14,16 @@ from bot.db.store_repository import (
     PackageRepository,
 )
 from bot.handlers.middlewares import safe_edit_message
-from bot.services.discounts import DiscountService
+from bot.services.discounts import DiscountService, format_discount_label
 from bot.services.store import StoreError, StoreService
-from bot.ui import texts_fa
 from bot.ui.formatters import (
     format_bytes,
-    format_jalali_date,
+    format_date_localized,
     format_progress_bar,
     format_remaining_time,
     split_long_message,
 )
+from bot.ui.i18n import status_label, tr
 from bot.ui.keyboards import (
     back_home_keyboard,
     buy_config_types_keyboard,
@@ -54,20 +54,23 @@ async def _deliver_configs_bundle(
     config_links: list[str],
     header_text: str,
     is_super_admin: bool = False,
+    lang: str = "fa",
 ) -> None:
 
     await message.answer(text=header_text, parse_mode="HTML")
 
     if config_links:
         formatted_links = "\n\n".join(f"<code>{lnk}</code>" for lnk in config_links)
-        for chunk in split_long_message(f"📄 <b>کانفیگ‌های مجزا:</b>\n\n{formatted_links}"):
+        for chunk in split_long_message(
+            tr(lang, "SEPARATE_CONFIGS_HEADER", formatted=formatted_links)
+        ):
             await message.answer(chunk, parse_mode="HTML")
 
     qr_bytes = generate_qr_png_bytes(sub_url)
     await message.answer_photo(
         photo=BufferedInputFile(qr_bytes, filename="subscription_qr.png"),
-        caption="📷 اسکن سریع QR کد لینک اشتراک",
-        reply_markup=customer_menu_keyboard(is_super_admin=is_super_admin),
+        caption=tr(lang, "SCAN_QR_CAPTION"),
+        reply_markup=customer_menu_keyboard(is_super_admin=is_super_admin, lang=lang),
     )
 
 
@@ -76,6 +79,7 @@ async def _render_checkout_card(
     state: FSMContext,
     store_service: StoreService,
     customer_tg_id: int,
+    lang: str = "fa",
 ) -> None:
     data = await state.get_data()
     gross_price = int(data["gross_price"])
@@ -85,18 +89,22 @@ async def _render_checkout_card(
         gross_price_toman=gross_price,
         discount_code=discount_code,
         config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
+        lang=lang,
     )
 
     disc_line = ""
     if preview["discount_amount"] > 0:
         tag = (
-            "تخفیف خرید اول"
+            tr(lang, "FIRST_PURCHASE_TAG")
             if preview["applied_code"] == "FIRST_PURCHASE"
-            else f"تخفیف ({preview['applied_code']})"
+            else tr(lang, "DISCOUNT_TAG", code=preview["applied_code"])
         )
-        disc_line = f"🎟 {tag}: <b>-{preview['discount_amount']:,} تومان</b>\n"
+        t_unit = "Toman" if lang != "fa" else "تومان"
+        disc_line = f"🎟 {tag}: <b>-{preview['discount_amount']:,} {t_unit}</b>\n"
 
-    text = texts_fa.CHECKOUT_SUMMARY.format(
+    text = tr(
+        lang,
+        "CHECKOUT_SUMMARY",
         ct_name=data["ct_name"],
         pkg_label=data["pkg_label"],
         gross_price=preview["gross_price"],
@@ -105,13 +113,14 @@ async def _render_checkout_card(
         wallet_balance=preview["wallet_balance"],
     )
     if preview["final_price"] == 0:
-        text += "\n\n🎁 <i>این سفارش با کد هدیه به‌صورت کاملاً رایگان (۰ تومان) فعال می‌شود.</i>"
+        text += tr(lang, "CHECKOUT_FREE_NOTICE")
     elif not preview["can_afford"]:
-        text += "\n\n⚠️ <i>موجودی کیف پول شما کافی نیست. ابتدا کیف پول را شارژ کنید.</i>"
+        text += tr(lang, "CHECKOUT_INSUFFICIENT")
 
     kb = checkout_confirm_keyboard(
         has_code=bool(discount_code),
         can_afford=preview["can_afford"],
+        lang=lang,
     )
     if isinstance(target, CallbackQuery):
         await safe_edit_message(target, text=text, reply_markup=kb)
@@ -124,19 +133,20 @@ async def cb_buy_menu(
     query: CallbackQuery,
     state: FSMContext,
     db_manager: DatabaseManager,
+    lang: str = "fa",
 ):
     await state.clear()
     async with db_manager.session() as session:
         cts = await ConfigTypeRepository(session).list_all(active_only=True)
 
     if not cts:
-        await query.answer(texts_fa.NO_ACTIVE_CONFIG_TYPES, show_alert=True)
+        await query.answer(tr(lang, "NO_ACTIVE_CONFIG_TYPES"), show_alert=True)
         return
 
     await safe_edit_message(
         query,
-        text=texts_fa.BUY_CHOOSE_CONFIG_TYPE,
-        reply_markup=buy_config_types_keyboard(cts),
+        text=tr(lang, "BUY_CHOOSE_CONFIG_TYPE"),
+        reply_markup=buy_config_types_keyboard(cts, lang=lang),
     )
     await query.answer()
 
@@ -145,20 +155,23 @@ async def cb_buy_menu(
 async def cb_buy_choose_package(
     query: CallbackQuery,
     db_manager: DatabaseManager,
+    lang: str = "fa",
 ):
     ct_id = int(query.data.split(":")[1])
     async with db_manager.session() as session:
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
         if not ct or not ct.is_active:
-            await query.answer("⚠️ این بخش یافت نشد یا غیرفعال است.", show_alert=True)
+            await query.answer(tr(lang, "SECTION_INACTIVE"), show_alert=True)
             return
         pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=True)
 
-    text = texts_fa.BUY_CHOOSE_PACKAGE.format(ct_name=ct.name)
+    text = tr(lang, "BUY_CHOOSE_PACKAGE", ct_name=ct.name)
     if ct.description:
         text += f"\n\nℹ️ <i>{ct.description}</i>"
 
-    await safe_edit_message(query, text=text, reply_markup=buy_packages_keyboard(ct, pkgs))
+    await safe_edit_message(
+        query, text=text, reply_markup=buy_packages_keyboard(ct, pkgs, lang=lang)
+    )
     await query.answer()
 
 
@@ -168,12 +181,13 @@ async def cb_select_fixed_package(
     state: FSMContext,
     db_manager: DatabaseManager,
     store_service: StoreService,
+    lang: str = "fa",
 ):
     pkg_id = int(query.data.split(":")[1])
     async with db_manager.session() as session:
         pkg = await PackageRepository(session).get_by_id(pkg_id)
         if not pkg or not pkg.is_active:
-            await query.answer("⚠️ بسته در دسترس نیست.", show_alert=True)
+            await query.answer(tr(lang, "PKG_UNAVAILABLE"), show_alert=True)
             return
         ct = await ConfigTypeRepository(session).get_by_id(pkg.config_type_id)
 
@@ -187,7 +201,7 @@ async def cb_select_fixed_package(
         gross_price=pkg.price_toman,
         discount_code=None,
     )
-    await _render_checkout_card(query, state, store_service, query.from_user.id)
+    await _render_checkout_card(query, state, store_service, query.from_user.id, lang=lang)
     await query.answer()
 
 
@@ -196,24 +210,27 @@ async def cb_select_custom_gb(
     query: CallbackQuery,
     state: FSMContext,
     db_manager: DatabaseManager,
+    lang: str = "fa",
 ):
     ct_id = int(query.data.split(":")[1])
     async with db_manager.session() as session:
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
     if not ct or not ct.allow_custom_gb or ct.price_per_gb <= 0:
-        await query.answer("⚠️ خرید حجم دلخواه غیرفعال است.", show_alert=True)
+        await query.answer(tr(lang, "CUSTOM_GB_DISABLED"), show_alert=True)
         return
 
     await state.set_state(StoreBuySG.waiting_custom_gb)
     await state.update_data(ct_id=ct.id, ct_name=ct.name)
-    text = texts_fa.PROMPT_CUSTOM_GB.format(
+    text = tr(
+        lang,
+        "PROMPT_CUSTOM_GB",
         ct_name=ct.name,
         price_per_gb=ct.price_per_gb,
         days=ct.custom_gb_default_days,
         min_gb=ct.custom_gb_min,
         max_gb=ct.custom_gb_max,
     )
-    await safe_edit_message(query, text=text, reply_markup=cancel_keyboard())
+    await safe_edit_message(query, text=text, reply_markup=cancel_keyboard(lang=lang))
     await query.answer()
 
 
@@ -223,12 +240,17 @@ async def msg_custom_gb_input(
     state: FSMContext,
     db_manager: DatabaseManager,
     store_service: StoreService,
+    lang: str = "fa",
 ):
-    raw = (message.text or "").strip()
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
     try:
         vol_gb = float(raw)
     except ValueError:
-        await message.answer(texts_fa.INVALID_NUMBER_POSITIVE)
+        await message.answer(tr(lang, "INVALID_NUMBER_POSITIVE"))
         return
 
     data = await state.get_data()
@@ -237,28 +259,31 @@ async def msg_custom_gb_input(
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
     if not ct or vol_gb <= 0 or vol_gb < ct.custom_gb_min or vol_gb > ct.custom_gb_max:
         await message.answer(
-            f"⚠️ لطفاً عددی بین {ct.custom_gb_min:g} تا {ct.custom_gb_max:g} وارد کنید."
+            tr(lang, "VOLUME_RANGE_ERR", min_gb=ct.custom_gb_min, max_gb=ct.custom_gb_max)
         )
         return
 
     gross_price = int(round(vol_gb * ct.price_per_gb))
+    pkg_lbl = f"Custom ({vol_gb:g} GB)" if lang != "fa" else f"حجم دلخواه ({vol_gb:g} GB)"
     await state.set_state(StoreBuySG.confirming_checkout)
     await state.update_data(
         buy_mode="custom_gb",
         volume_gb=vol_gb,
         ct_name=ct.name,
-        pkg_label=f"حجم دلخواه ({vol_gb:g} GB)",
+        pkg_label=pkg_lbl,
         gross_price=gross_price,
         discount_code=None,
     )
-    await _render_checkout_card(message, state, store_service, message.from_user.id)
+    await _render_checkout_card(message, state, store_service, message.from_user.id, lang=lang)
 
 
 @router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:discount")
-async def cb_enter_discount(query: CallbackQuery, state: FSMContext):
+async def cb_enter_discount(query: CallbackQuery, state: FSMContext, lang: str = "fa"):
     await state.set_state(StoreBuySG.waiting_discount_code)
     await safe_edit_message(
-        query, text=texts_fa.PROMPT_DISCOUNT_CODE, reply_markup=cancel_keyboard()
+        query,
+        text=tr(lang, "PROMPT_DISCOUNT_CODE"),
+        reply_markup=cancel_keyboard(lang=lang),
     )
     await query.answer()
 
@@ -269,6 +294,7 @@ async def msg_process_discount_code(
     state: FSMContext,
     discount_service: DiscountService,
     store_service: StoreService,
+    lang: str = "fa",
 ):
     code = (message.text or "").strip().upper()
     data = await state.get_data()
@@ -279,17 +305,18 @@ async def msg_process_discount_code(
         message.from_user.id,
         gross_price,
         config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
+        lang=lang,
     )
     if not ok:
-        await message.answer(err or "❌ کد تخفیف نامعتبر است.")
+        await message.answer(err or tr(lang, "INVALID_DISCOUNT_FALLBACK"))
         await state.set_state(StoreBuySG.confirming_checkout)
-        await _render_checkout_card(message, state, store_service, message.from_user.id)
+        await _render_checkout_card(message, state, store_service, message.from_user.id, lang=lang)
         return
 
     await state.update_data(discount_code=code)
     await state.set_state(StoreBuySG.confirming_checkout)
-    await message.answer(f"✅ کد تخفیف <code>{code}</code> با موفقیت اعمال شد!", parse_mode="HTML")
-    await _render_checkout_card(message, state, store_service, message.from_user.id)
+    await message.answer(tr(lang, "DISCOUNT_APPLIED", code=code), parse_mode="HTML")
+    await _render_checkout_card(message, state, store_service, message.from_user.id, lang=lang)
 
 
 @router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:confirm")
@@ -299,10 +326,11 @@ async def cb_checkout_confirm(
     store_service: StoreService,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
     is_admin_view = is_admin or is_super_admin
     data = await state.get_data()
-    await safe_edit_message(query, text=texts_fa.PROCESSING_PANEL)
+    await safe_edit_message(query, text=tr(lang, "PROCESSING_PANEL"))
     await query.answer()
 
     try:
@@ -311,6 +339,7 @@ async def cb_checkout_confirm(
                 customer_tg_id=query.from_user.id,
                 package_id=int(data["package_id"]),
                 discount_code=data.get("discount_code"),
+                lang=lang,
             )
         else:
             _, links, sub_url, info = await store_service.purchase_custom_gb(
@@ -318,13 +347,14 @@ async def cb_checkout_confirm(
                 config_type_id=int(data["ct_id"]),
                 volume_gb=float(data["volume_gb"]),
                 discount_code=data.get("discount_code"),
+                lang=lang,
             )
     except StoreError as e:
         await state.clear()
         await safe_edit_message(
             query,
             text=e.message,
-            reply_markup=back_home_keyboard("cust:buy"),
+            reply_markup=back_home_keyboard("cust:buy", lang=lang),
         )
         return
     except Exception as e:
@@ -332,13 +362,15 @@ async def cb_checkout_confirm(
         await state.clear()
         await safe_edit_message(
             query,
-            text=texts_fa.PANEL_COMMUNICATION_ERROR,
-            reply_markup=customer_menu_keyboard(is_admin_view),
+            text=tr(lang, "PANEL_COMMUNICATION_ERROR"),
+            reply_markup=customer_menu_keyboard(is_admin_view, lang=lang),
         )
         return
 
     await state.clear()
-    header = texts_fa.PURCHASE_SUCCESS.format(
+    header = tr(
+        lang,
+        "PURCHASE_SUCCESS",
         ct_name=info["config_type_name"],
         pkg_label=info["package_label"],
         final_price=info["final_price"],
@@ -347,123 +379,137 @@ async def cb_checkout_confirm(
     )
     if query.message and isinstance(query.message, Message):
         await _deliver_configs_bundle(
-            query.message, sub_url, links, header, is_super_admin=is_admin_view
+            query.message, sub_url, links, header, is_super_admin=is_admin_view, lang=lang
         )
 
 
 @router.callback_query(F.data == "cust:mypackages")
-async def cb_my_packages(query: CallbackQuery, store_service: StoreService):
+async def cb_my_packages(query: CallbackQuery, store_service: StoreService, lang: str = "fa"):
     subs = await store_service.list_customer_packages(query.from_user.id)
     if not subs:
         await safe_edit_message(
             query,
-            text=texts_fa.MY_PACKAGES_EMPTY,
-            reply_markup=back_home_keyboard("cust:buy"),
+            text=tr(lang, "MY_PACKAGES_EMPTY"),
+            reply_markup=back_home_keyboard("cust:buy", lang=lang),
         )
         await query.answer()
         return
 
     await safe_edit_message(
         query,
-        text=texts_fa.MY_PACKAGES_LIST,
-        reply_markup=my_packages_keyboard(subs),
+        text=tr(lang, "MY_PACKAGES_LIST"),
+        reply_markup=my_packages_keyboard(subs, lang=lang),
     )
     await query.answer()
 
 
 @router.callback_query(F.data.startswith("mypkg:view:"))
-async def cb_my_package_view(query: CallbackQuery, store_service: StoreService):
+async def cb_my_package_view(query: CallbackQuery, store_service: StoreService, lang: str = "fa"):
     user_id = int(query.data.split(":")[2])
     try:
         card = await store_service.get_customer_package_details(query.from_user.id, user_id)
     except Exception:
-        await query.answer("⚠️ سرویس یافت نشد.", show_alert=True)
+        await query.answer(tr(lang, "SERVICE_NOT_FOUND"), show_alert=True)
         return
 
     user = card["user"]
     ct_name = user.config_type.name if user.config_type else user.section
-    used_vol = format_bytes(card["used_bytes"])
+    used_vol = format_bytes(card["used_bytes"], lang=lang)
 
     if card["is_unlimited"]:
-        remaining_vol = "نامحدود (∞)"
+        remaining_vol = tr(lang, "UNLIMITED_INF")
         progress_section = ""
     else:
+        of_word = "از" if lang == "fa" else ("of" if lang == "en" else "von")
         remaining_vol = (
-            f"{format_bytes(card['remaining_bytes'])} از {format_bytes(user.total_bytes)}"
+            f"{format_bytes(card['remaining_bytes'], lang=lang)} {of_word} "
+            f"{format_bytes(user.total_bytes, lang=lang)}"
         )
-        progress_section = f"{format_progress_bar(card['used_bytes'], user.total_bytes)}\n\n"
+        progress_section = (
+            f"{format_progress_bar(card['used_bytes'], user.total_bytes, lang=lang)}\n\n"
+        )
 
-    limit_txt = "نامحدود" if user.limit_ip <= 0 else f"{user.limit_ip} کاربر هم‌زمان"
-    text = texts_fa.MY_PACKAGE_DETAIL.format(
+    limit_txt = (
+        tr(lang, "UNLIMITED_LABEL")
+        if user.limit_ip <= 0
+        else tr(lang, "LIMIT_IP_USERS", n=user.limit_ip)
+    )
+    status_display = card["status_fa"] if lang == "fa" else status_label(user.status, lang=lang)
+    text = tr(
+        lang,
+        "MY_PACKAGE_DETAIL",
         name=user.name,
         status_emoji=card["status_emoji"],
         ct_name=ct_name,
-        status_fa=card["status_fa"],
+        status_fa=status_display,
         remaining_vol=remaining_vol,
         used_vol=used_vol,
         progress_section=progress_section,
-        remaining_time=format_remaining_time(user.expiry_at),
-        expiry_date=format_jalali_date(user.expiry_at),
+        remaining_time=format_remaining_time(user.expiry_at, lang=lang),
+        expiry_date=format_date_localized(user.expiry_at, lang=lang),
         limit_ip=limit_txt,
     )
-    await safe_edit_message(query, text=text, reply_markup=my_package_details_keyboard(user.id))
+    await safe_edit_message(
+        query, text=text, reply_markup=my_package_details_keyboard(user.id, lang=lang)
+    )
     await query.answer()
 
 
 @router.callback_query(F.data.startswith("mypkg:sub:"))
-async def cb_my_package_sub(query: CallbackQuery, store_service: StoreService):
+async def cb_my_package_sub(query: CallbackQuery, store_service: StoreService, lang: str = "fa"):
     user_id = int(query.data.split(":")[2])
     card = await store_service.get_customer_package_details(query.from_user.id, user_id)
     if query.message:
         await query.message.answer(
-            f"🔗 <b>لینک اشتراک (Subscription):</b>\n<code>{card['sub_url']}</code>",
+            tr(lang, "SUB_LINK_HEADER", sub_url=card["sub_url"]),
             parse_mode="HTML",
         )
     await query.answer()
 
 
 @router.callback_query(F.data.startswith("mypkg:cfg:"))
-async def cb_my_package_cfgs(query: CallbackQuery, store_service: StoreService):
+async def cb_my_package_cfgs(query: CallbackQuery, store_service: StoreService, lang: str = "fa"):
     user_id = int(query.data.split(":")[2])
     card = await store_service.get_customer_package_details(query.from_user.id, user_id)
     links = card["config_links"]
     if not links:
-        await query.answer("⚠️ کانفیگی یافت نشد.", show_alert=True)
+        await query.answer(tr(lang, "NO_CONFIGS_FOUND"), show_alert=True)
         return
     formatted = "\n\n".join(f"<code>{lnk}</code>" for lnk in links)
     if query.message:
-        for chunk in split_long_message(f"📄 <b>کانفیگ‌ها:</b>\n\n{formatted}"):
+        for chunk in split_long_message(tr(lang, "CONFIGS_LIST_HEADER", formatted=formatted)):
             await query.message.answer(chunk, parse_mode="HTML")
     await query.answer()
 
 
 @router.callback_query(F.data.startswith("mypkg:qr:"))
-async def cb_my_package_qr(query: CallbackQuery, store_service: StoreService):
+async def cb_my_package_qr(query: CallbackQuery, store_service: StoreService, lang: str = "fa"):
     user_id = int(query.data.split(":")[2])
     card = await store_service.get_customer_package_details(query.from_user.id, user_id)
     qr_bytes = generate_qr_png_bytes(card["sub_url"])
     if query.message:
         await query.message.answer_photo(
             photo=BufferedInputFile(qr_bytes, filename=f"{card['user'].name}_qr.png"),
-            caption=f"📷 QR کد سرویس <code>{card['user'].name}</code>",
+            caption=tr(lang, "QR_SERVICE_CAPTION", name=card["user"].name),
             parse_mode="HTML",
         )
     await query.answer()
 
 
 @router.callback_query(F.data == "cust:test")
-async def cb_test_menu(query: CallbackQuery, db_manager: DatabaseManager):
+async def cb_test_menu(query: CallbackQuery, db_manager: DatabaseManager, lang: str = "fa"):
     async with db_manager.session() as session:
-        cts = await ConfigTypeRepository(session).list_all(active_only=True)
-    test_cts = [ct for ct in cts if ct.test_enabled]
+        all_cts = await ConfigTypeRepository(session).list_all(active_only=True)
+        test_cts = [c for c in all_cts if c.test_enabled]
+
     if not test_cts:
-        await query.answer(texts_fa.NO_TEST_TYPES_AVAILABLE, show_alert=True)
+        await query.answer(tr(lang, "NO_TEST_TYPES_AVAILABLE"), show_alert=True)
         return
 
     await safe_edit_message(
         query,
-        text=texts_fa.TEST_CHOOSE_TYPE,
-        reply_markup=test_config_types_keyboard(test_cts),
+        text=tr(lang, "TEST_CHOOSE_TYPE"),
+        reply_markup=test_config_types_keyboard(test_cts, lang=lang),
     )
     await query.answer()
 
@@ -475,35 +521,45 @@ async def cb_claim_test(
     store_service: StoreService,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
     is_admin_view = is_admin or is_super_admin
     ct_id = int(query.data.split(":")[1])
-    await safe_edit_message(query, text=texts_fa.PROCESSING_PANEL)
+    await safe_edit_message(query, text=tr(lang, "PROCESSING_PANEL"))
     await query.answer()
 
     try:
         bot_user, links, sub_url = await store_service.claim_test_account(
             customer_tg_id=query.from_user.id,
             config_type_id=ct_id,
+            lang=lang,
         )
     except StoreError as e:
         msg = e.message
         if e.next_available_at:
-            msg += f"\n\n📅 زمان مجاز بعدی: <b>{format_jalali_date(e.next_available_at)}</b>"
-        await safe_edit_message(query, text=msg, reply_markup=back_home_keyboard("cust:test"))
+            msg += tr(
+                lang,
+                "NEXT_TEST_AVAILABLE",
+                date=format_date_localized(e.next_available_at, lang=lang),
+            )
+        await safe_edit_message(
+            query, text=msg, reply_markup=back_home_keyboard("cust:test", lang=lang)
+        )
         return
     except Exception as e:
         logger.exception("Error creating test account: %s", e)
         await safe_edit_message(
             query,
-            text=texts_fa.PANEL_COMMUNICATION_ERROR,
-            reply_markup=customer_menu_keyboard(is_admin_view),
+            text=tr(lang, "PANEL_COMMUNICATION_ERROR"),
+            reply_markup=customer_menu_keyboard(is_admin_view, lang=lang),
         )
         return
 
     async with db_manager.session() as session:
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
-    header = texts_fa.TEST_CREATED_SUCCESS.format(
+    header = tr(
+        lang,
+        "TEST_CREATED_SUCCESS",
         ct_name=ct.name if ct else bot_user.section,
         vol_gb=ct.test_volume_gb if ct else 0.5,
         hours=ct.test_duration_hours if ct else 24,
@@ -511,7 +567,7 @@ async def cb_claim_test(
     )
     if query.message and isinstance(query.message, Message):
         await _deliver_configs_bundle(
-            query.message, sub_url, links, header, is_super_admin=is_admin_view
+            query.message, sub_url, links, header, is_super_admin=is_admin_view, lang=lang
         )
 
 
@@ -520,6 +576,7 @@ async def cb_referral_info(
     query: CallbackQuery,
     customer: Customer,
     db_manager: DatabaseManager,
+    lang: str = "fa",
 ):
     me = await query.bot.get_me()
     ref_link = f"https://t.me/{me.username}?start={customer.referral_code}"
@@ -531,29 +588,36 @@ async def cb_referral_info(
         purchased_invited = await cust_repo.count_purchased_referrals(customer.telegram_id)
 
     if settings.referral_enabled:
-        reward_str = (
-            f"{settings.referral_reward_value}٪"
-            if settings.referral_reward_type == DiscountType.PERCENT.value
-            else f"{settings.referral_reward_value:,} تومان"
+        reward_str = format_discount_label(
+            settings.referral_reward_type, settings.referral_reward_value, lang=lang
         )
-        mode_str = "عضویت" if settings.referral_mode == ReferralMode.SIGNUP.value else "اولین خرید"
-        milestone = (
-            f"🎁 جایزه هر <b>{settings.referral_threshold} {mode_str}</b>: "
-            f"<b>{reward_str}</b> کد تخفیف اختصاصی\n"
-            f"📊 پیشرفت فعلی: <b>{customer.referral_progress_count} / {settings.referral_threshold}</b>"
+        mode_str = (
+            tr(lang, "REFERRAL_MODE_SIGNUP")
+            if settings.referral_mode == ReferralMode.SIGNUP.value
+            else tr(lang, "REFERRAL_MODE_PURCHASE")
+        )
+        milestone = tr(
+            lang,
+            "REFERRAL_REWARD_ROW",
+            threshold=settings.referral_threshold,
+            mode=mode_str,
+            reward=reward_str,
+            progress=customer.referral_progress_count,
         )
         if settings.referral_lock_until_used and customer.active_referral_discount_id:
-            milestone += "\n🔒 <i>شما هم‌اکنون یک کد تخفیف جایزهٔ مصرف‌نشده دارید؛ پس از استفاده از آن، شمارنده جایزهٔ بعدی باز می‌شود.</i>"
+            milestone += tr(lang, "REFERRAL_LOCK_NOTE")
     else:
-        milestone = "ℹ️ طرح جایزه دعوت در حال حاضر غیرفعال است."
+        milestone = tr(lang, "REFERRAL_DISABLED")
 
-    text = texts_fa.REFERRAL_INFO.format(
+    text = tr(
+        lang,
+        "REFERRAL_INFO",
         total_invited=total_invited,
         purchased_invited=purchased_invited,
         milestone_section=milestone,
         ref_link=ref_link,
     )
-    await safe_edit_message(query, text=text, reply_markup=back_home_keyboard())
+    await safe_edit_message(query, text=text, reply_markup=back_home_keyboard(lang=lang))
     await query.answer()
 
 
@@ -562,14 +626,15 @@ async def cb_support_info(
     query: CallbackQuery,
     db_manager: DatabaseManager,
     super_admin_id: int,
+    lang: str = "fa",
 ):
     async with db_manager.session() as session:
         settings = await BotSettingsRepository(session).get()
         contacts = settings.support_contacts.strip()
 
     if not contacts:
-        contacts = f"👤 شناسه ادمین: <code>{super_admin_id}</code>"
+        contacts = tr(lang, "DEFAULT_SUPPORT_CONTACT", admin_id=super_admin_id)
 
-    text = texts_fa.SUPPORT_INFO.format(contacts=contacts)
-    await safe_edit_message(query, text=text, reply_markup=back_home_keyboard())
+    text = tr(lang, "SUPPORT_INFO", contacts=contacts)
+    await safe_edit_message(query, text=text, reply_markup=back_home_keyboard(lang=lang))
     await query.answer()

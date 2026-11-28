@@ -152,14 +152,21 @@ class WalletService:
                 details=f"User {receipt.customer_tg_id} credited {receipt.amount_toman} Toman",
             )
 
+            cust_target = await cust_repo.get_by_id(receipt.customer_tg_id)
+            cust_lang = cust_target.language if cust_target else "fa"
+
         if self.bot:
+            from bot.ui.i18n import tr
+
             try:
                 await self.bot.send_message(
                     chat_id=receipt.customer_tg_id,
-                    text=(
-                        f"✅ <b>رسید پرداخت شما (#{receipt.id}) تأیید شد!</b>\n\n"
-                        f"💰 مبلغ افزوده‌شده: <b>{receipt.amount_toman:,} تومان</b>\n"
-                        f"👛 موجودی فعلی کیف پول شما: <b>{new_balance:,} تومان</b>"
+                    text=tr(
+                        cust_lang,
+                        "RECEIPT_APPROVED_USER",
+                        receipt_id=receipt.id,
+                        amount=receipt.amount_toman,
+                        balance=new_balance,
                     ),
                     parse_mode="HTML",
                 )
@@ -181,6 +188,7 @@ class WalletService:
 
         async with self.db_manager.session() as session:
             rec_repo = ReceiptRepository(session)
+            cust_repo = CustomerRepository(session)
             audit_repo = AuditLogRepository(session)
 
             receipt = await rec_repo.resolve_if_pending(
@@ -192,6 +200,9 @@ class WalletService:
             if not receipt:
                 return False, None
 
+            cust_target = await cust_repo.get_by_id(receipt.customer_tg_id)
+            cust_lang = cust_target.language if cust_target else "fa"
+
             await audit_repo.log(
                 admin_id=reviewer_id,
                 action="REJECT_RECEIPT",
@@ -200,14 +211,17 @@ class WalletService:
             )
 
         if self.bot:
+            from bot.ui.i18n import tr
+
             try:
                 await self.bot.send_message(
                     chat_id=receipt.customer_tg_id,
-                    text=(
-                        f"❌ <b>رسید پرداخت شما (#{receipt.id}) تأیید نشد.</b>\n"
-                        f"💰 مبلغ: {receipt.amount_toman:,} تومان\n"
-                        f"📝 توضیح: {reason}\n\n"
-                        "در صورت نیاز می‌توانید مجدداً رسید معتبر ارسال کنید یا با پشتیبانی تماس بگیرید."
+                    text=tr(
+                        cust_lang,
+                        "RECEIPT_REJECTED_USER",
+                        receipt_id=receipt.id,
+                        amount=receipt.amount_toman,
+                        reason=reason,
                     ),
                     parse_mode="HTML",
                 )

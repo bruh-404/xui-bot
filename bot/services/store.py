@@ -24,6 +24,7 @@ from bot.db.store_repository import (
 from bot.services.discounts import DiscountService
 from bot.services.users import UserService
 from bot.ui.formatters import gb_to_bytes
+from bot.ui.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +57,14 @@ class StoreService:
         gross_price_toman: int,
         discount_code: str | None = None,
         config_type_id: int | None = None,
+        lang: str | None = None,
     ) -> dict:
 
         async with self.db_manager.session() as session:
             cust = await CustomerRepository(session).get_by_id(customer_tg_id)
             if not cust:
-                raise StoreError("customer_not_found", "❌ ابتدا دستور /start را ارسال کنید.")
+                raise StoreError("customer_not_found", tr(lang or "fa", "ERR_START_FIRST"))
+            use_lang = lang or cust.language or "fa"
             settings = await BotSettingsRepository(session).get()
 
             discount_amt = 0
@@ -81,6 +84,7 @@ class StoreService:
                     cust,
                     gross_price_toman,
                     config_type_id=config_type_id,
+                    lang=use_lang,
                 )
                 if not ok:
                     discount_err = err
@@ -111,17 +115,18 @@ class StoreService:
         customer_tg_id: int,
         package_id: int,
         discount_code: str | None = None,
+        lang: str = "fa",
     ) -> tuple[BotUser, list[str], str, dict]:
 
         async with self.db_manager.session() as session:
+            cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+            use_lang = (cust.language if cust else lang) or "fa"
             pkg = await PackageRepository(session).get_by_id(package_id)
             if not pkg or not pkg.is_active:
-                raise StoreError("package_not_found", "⚠️ بسته انتخاب‌شده در دسترس نیست.")
+                raise StoreError("package_not_found", tr(use_lang, "ERR_PACKAGE_NOT_FOUND"))
             ct = await ConfigTypeRepository(session).get_by_id(pkg.config_type_id)
             if not ct or not ct.is_active:
-                raise StoreError(
-                    "config_type_inactive", "⚠️ این نوع کانفیگ در حال حاضر غیرفعال است."
-                )
+                raise StoreError("config_type_inactive", tr(use_lang, "ERR_CONFIG_TYPE_INACTIVE"))
 
             parent_ids = [i.inbound_id for i in ct.inbounds]
             if pkg.inbound_ids_override:
@@ -148,6 +153,7 @@ class StoreService:
                 limit_hwid=pkg.limit_hwid,
                 gross_price_toman=pkg.price_toman,
                 discount_code=discount_code,
+                lang=use_lang,
             )
 
     async def purchase_custom_gb(
@@ -156,20 +162,26 @@ class StoreService:
         config_type_id: int,
         volume_gb: float,
         discount_code: str | None = None,
+        lang: str = "fa",
     ) -> tuple[BotUser, list[str], str, dict]:
 
         async with self.db_manager.session() as session:
+            cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+            use_lang = (cust.language if cust else lang) or "fa"
             ct = await ConfigTypeRepository(session).get_by_id(config_type_id)
             if not ct or not ct.is_active:
-                raise StoreError(
-                    "config_type_inactive", "⚠️ این نوع کانفیگ یافت نشد یا غیرفعال است."
-                )
+                raise StoreError("config_type_inactive", tr(use_lang, "ERR_CONFIG_TYPE_INACTIVE"))
             if not ct.allow_custom_gb or ct.price_per_gb <= 0:
-                raise StoreError("custom_gb_disabled", "⚠️ خرید حجم دلخواه برای این بخش فعال نیست.")
+                raise StoreError("custom_gb_disabled", tr(use_lang, "ERR_CUSTOM_GB_DISABLED"))
             if volume_gb <= 0 or volume_gb < ct.custom_gb_min or volume_gb > ct.custom_gb_max:
                 raise StoreError(
                     "invalid_volume_range",
-                    f"⚠️ حجم درخواستی باید بین {ct.custom_gb_min:g} تا {ct.custom_gb_max:g} گیگابایت باشد.",
+                    tr(
+                        use_lang,
+                        "ERR_INVALID_VOLUME_RANGE",
+                        min_gb=ct.custom_gb_min,
+                        max_gb=ct.custom_gb_max,
+                    ),
                 )
 
             gross_price = int(round(volume_gb * ct.price_per_gb))
@@ -181,7 +193,9 @@ class StoreService:
                 config_type_slug=ct.slug,
                 config_type_name=ct.name,
                 package_id=None,
-                package_label=f"حجم دلخواه ({volume_gb:g} GB)",
+                package_label=f"Custom ({volume_gb:g} GB)"
+                if use_lang != "fa"
+                else f"حجم دلخواه ({volume_gb:g} GB)",
                 inbound_ids=target_inbounds,
                 volume_gb=volume_gb,
                 duration_days=ct.custom_gb_default_days,
@@ -189,6 +203,7 @@ class StoreService:
                 limit_hwid=0,
                 gross_price_toman=gross_price,
                 discount_code=discount_code,
+                lang=use_lang,
             )
 
     async def _execute_purchase(
@@ -207,10 +222,11 @@ class StoreService:
         limit_hwid: int,
         gross_price_toman: int,
         discount_code: str | None,
+        lang: str = "fa",
     ) -> tuple[BotUser, list[str], str, dict]:
 
         if not inbound_ids:
-            raise StoreError("no_inbounds", "⚠️ هنوز اینباندی برای این نوع کانفیگ تنظیم نشده است.")
+            raise StoreError("no_inbounds", tr(lang, "ERR_NO_INBOUNDS"))
 
         async with self._customer_locks[customer_tg_id]:
             adapter = await self.user_service.get_adapter()
@@ -218,15 +234,14 @@ class StoreService:
             inbound_dict = {ib.id: ib for ib in all_inbounds}
             valid_inbound_ids = [i for i in inbound_ids if i in inbound_dict]
             if not valid_inbound_ids:
-                raise StoreError(
-                    "no_valid_inbounds", "⚠️ اینباندهای متصل به این بخش روی پنل یافت نشدند."
-                )
+                raise StoreError("no_valid_inbounds", tr(lang, "ERR_NO_VALID_INBOUNDS"))
 
             async with self.db_manager.session() as session:
                 cust_repo = CustomerRepository(session)
                 cust = await cust_repo.get_by_id(customer_tg_id)
                 if not cust:
-                    raise StoreError("customer_not_found", "❌ ابتدا دستور /start را ارسال کنید.")
+                    raise StoreError("customer_not_found", tr(lang, "ERR_START_FIRST"))
+                use_lang = cust.language or lang or "fa"
                 settings = await BotSettingsRepository(session).get()
 
                 discount_obj = None
@@ -244,9 +259,12 @@ class StoreService:
                         cust,
                         gross_price_toman,
                         config_type_id=config_type_id,
+                        lang=use_lang,
                     )
                     if not ok:
-                        raise StoreError("invalid_discount", err or "کد تخفیف معتبر نیست.")
+                        raise StoreError(
+                            "invalid_discount", err or tr(use_lang, "ERR_INVALID_DISCOUNT")
+                        )
                     discount_amt = disc_amt
                     discount_obj = dc
                 else:
@@ -258,9 +276,12 @@ class StoreService:
                 if cust.wallet_balance < final_price:
                     raise StoreError(
                         "insufficient_balance",
-                        f"⚠️ موجودی کیف پول کافی نیست!\n"
-                        f"💳 مبلغ قابل پرداخت: <b>{final_price:,} تومان</b>\n"
-                        f"👛 موجودی فعلی: <b>{cust.wallet_balance:,} تومان</b>",
+                        tr(
+                            use_lang,
+                            "ERR_INSUFFICIENT_BALANCE",
+                            final_price=final_price,
+                            balance=cust.wallet_balance,
+                        ),
                     )
 
             total_bytes = gb_to_bytes(volume_gb) if volume_gb > 0 else 0
@@ -383,6 +404,7 @@ class StoreService:
         self,
         customer_tg_id: int,
         config_type_id: int,
+        lang: str = "fa",
     ) -> tuple[BotUser, list[str], str]:
 
         async with self._customer_locks[customer_tg_id]:
@@ -393,13 +415,12 @@ class StoreService:
 
                 cust = await cust_repo.get_by_id(customer_tg_id)
                 if not cust:
-                    raise StoreError("customer_not_found", "❌ ابتدا دستور /start را ارسال کنید.")
+                    raise StoreError("customer_not_found", tr(lang, "ERR_START_FIRST"))
+                use_lang = cust.language or lang or "fa"
 
                 ct = await ct_repo.get_by_id(config_type_id)
                 if not ct or not ct.is_active or not ct.test_enabled:
-                    raise StoreError(
-                        "test_disabled", "⚠️ دریافت اکانت تست برای این نوع کانفیگ فعال نیست."
-                    )
+                    raise StoreError("test_disabled", tr(use_lang, "ERR_TEST_DISABLED"))
 
                 settings = await BotSettingsRepository(session).get()
                 allowed, next_at = await claim_repo.check_eligibility(
@@ -411,15 +432,13 @@ class StoreService:
                 if not allowed:
                     raise StoreError(
                         "test_limit_reached",
-                        "⚠️ شما قبلاً اکانت تست خود را دریافت کرده‌اید و هنوز زمان دریافت مجدد فرا نرسیده است.",
+                        tr(use_lang, "ERR_TEST_LIMIT"),
                         next_available_at=next_at,
                     )
 
                 target_inbound_ids = ct_repo.get_effective_test_inbound_ids(ct)
                 if not target_inbound_ids:
-                    raise StoreError(
-                        "no_inbounds", "⚠️ اینباندی برای تست این نوع کانفیگ تنظیم نشده است."
-                    )
+                    raise StoreError("no_inbounds", tr(use_lang, "ERR_NO_TEST_INBOUNDS"))
 
                 test_vol_gb = ct.test_volume_gb
                 test_hours = max(1, ct.test_duration_hours)
@@ -432,7 +451,7 @@ class StoreService:
             inbound_dict = {ib.id: ib for ib in all_inbounds}
             valid_inbound_ids = [i for i in target_inbound_ids if i in inbound_dict]
             if not valid_inbound_ids:
-                raise StoreError("no_valid_inbounds", "⚠️ اینباندهای تست روی پنل یافت نشدند.")
+                raise StoreError("no_valid_inbounds", tr(use_lang, "ERR_NO_VALID_TEST_INBOUNDS"))
 
             total_bytes = gb_to_bytes(test_vol_gb) if test_vol_gb > 0 else 0
             expiry_at = utc_now() + timedelta(hours=test_hours)

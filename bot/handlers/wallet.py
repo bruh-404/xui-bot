@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from bot.db.models import Customer
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.wallet import WalletService
-from bot.ui import texts_fa
+from bot.ui.i18n import tr
 from bot.ui.keyboards import (
     cancel_keyboard,
     customer_menu_keyboard,
@@ -27,10 +27,12 @@ class WalletTopupSG(StatesGroup):
 
 
 @router.callback_query(F.data == "cust:wallet")
-async def cb_wallet_home(query: CallbackQuery, customer: Customer, state: FSMContext):
+async def cb_wallet_home(
+    query: CallbackQuery, customer: Customer, state: FSMContext, lang: str = "fa"
+):
     await state.clear()
-    text = texts_fa.WALLET_CARD_TEXT.format(balance=customer.wallet_balance)
-    await safe_edit_message(query, text=text, reply_markup=wallet_menu_keyboard())
+    text = tr(lang, "WALLET_CARD_TEXT", balance=customer.wallet_balance)
+    await safe_edit_message(query, text=text, reply_markup=wallet_menu_keyboard(lang=lang))
     await query.answer()
 
 
@@ -39,17 +41,18 @@ async def cb_wallet_topup_start(
     query: CallbackQuery,
     state: FSMContext,
     wallet_service: WalletService,
+    lang: str = "fa",
 ):
     card_num, _, channel_id = await wallet_service.get_card_info()
     if not card_num or not channel_id:
-        await query.answer(texts_fa.NO_PAYMENT_CONFIG, show_alert=True)
+        await query.answer(tr(lang, "NO_PAYMENT_CONFIG"), show_alert=True)
         return
 
     await state.set_state(WalletTopupSG.waiting_amount)
     await safe_edit_message(
         query,
-        text=texts_fa.PROMPT_TOPUP_AMOUNT,
-        reply_markup=wallet_amounts_keyboard(),
+        text=tr(lang, "PROMPT_TOPUP_AMOUNT"),
+        reply_markup=wallet_amounts_keyboard(lang=lang),
     )
     await query.answer()
 
@@ -59,18 +62,21 @@ async def cb_topup_quick_amount(
     query: CallbackQuery,
     state: FSMContext,
     wallet_service: WalletService,
+    lang: str = "fa",
 ):
     amount = int(query.data.split(":")[1])
     card_num, card_holder, _ = await wallet_service.get_card_info()
     await state.update_data(topup_amount=amount)
     await state.set_state(WalletTopupSG.waiting_receipt)
 
-    text = texts_fa.PROMPT_SEND_RECEIPT.format(
+    text = tr(
+        lang,
+        "PROMPT_SEND_RECEIPT",
         amount=amount,
         card_number=card_num or "—",
-        card_holder=card_holder or "ادمین",
+        card_holder=card_holder or tr(lang, "DEFAULT_ADMIN_NAME"),
     )
-    await safe_edit_message(query, text=text, reply_markup=cancel_keyboard())
+    await safe_edit_message(query, text=text, reply_markup=cancel_keyboard(lang=lang))
     await query.answer()
 
 
@@ -79,12 +85,16 @@ async def msg_topup_custom_amount(
     message: Message,
     state: FSMContext,
     wallet_service: WalletService,
+    lang: str = "fa",
 ):
-    raw = (message.text or "").strip().replace(",", "")
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
     if not raw.isdigit() or int(raw) < 1000:
-        await message.answer(
-            "⚠️ لطفاً یک مبلغ صحیح حداقل ۱,۰۰۰ تومان به عدد وارد کنید (مثال: 150000)."
-        )
+        await message.answer(tr(lang, "INVALID_TOPUP_AMOUNT"))
         return
 
     amount = int(raw)
@@ -92,12 +102,14 @@ async def msg_topup_custom_amount(
     await state.update_data(topup_amount=amount)
     await state.set_state(WalletTopupSG.waiting_receipt)
 
-    text = texts_fa.PROMPT_SEND_RECEIPT.format(
+    text = tr(
+        lang,
+        "PROMPT_SEND_RECEIPT",
         amount=amount,
         card_number=card_num or "—",
-        card_holder=card_holder or "ادمین",
+        card_holder=card_holder or tr(lang, "DEFAULT_ADMIN_NAME"),
     )
-    await message.answer(text=text, reply_markup=cancel_keyboard(), parse_mode="HTML")
+    await message.answer(text=text, reply_markup=cancel_keyboard(lang=lang), parse_mode="HTML")
 
 
 @router.message(WalletTopupSG.waiting_receipt)
@@ -107,6 +119,7 @@ async def msg_receive_topup_receipt(
     wallet_service: WalletService,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
     data = await state.get_data()
     amount = int(data.get("topup_amount", 0))
@@ -123,7 +136,7 @@ async def msg_receive_topup_receipt(
         file_id = None
         receipt_text = message.text.strip()
     else:
-        await message.answer("⚠️ لطفاً عکس رسید یا متن شماره پیگیری را ارسال نمایید.")
+        await message.answer(tr(lang, "INVALID_RECEIPT_INPUT"))
         return
 
     try:
@@ -137,17 +150,19 @@ async def msg_receive_topup_receipt(
     except ValueError as e:
         await state.clear()
         msg = (
-            texts_fa.NO_PAYMENT_CONFIG
+            tr(lang, "NO_PAYMENT_CONFIG")
             if str(e) == "no_receipt_channel"
-            else texts_fa.INTERNAL_ERROR
+            else tr(lang, "INTERNAL_ERROR")
         )
-        await message.answer(msg, reply_markup=customer_menu_keyboard(is_admin or is_super_admin))
+        await message.answer(
+            msg, reply_markup=customer_menu_keyboard(is_admin or is_super_admin, lang=lang)
+        )
         return
 
     await state.clear()
     await message.answer(
-        texts_fa.RECEIPT_SUBMITTED_OK.format(receipt_id=receipt.id),
-        reply_markup=customer_menu_keyboard(is_admin or is_super_admin),
+        tr(lang, "RECEIPT_SUBMITTED_OK", receipt_id=receipt.id),
+        reply_markup=customer_menu_keyboard(is_admin or is_super_admin, lang=lang),
         parse_mode="HTML",
     )
 
@@ -158,9 +173,10 @@ async def cb_channel_accept_receipt(
     wallet_service: WalletService,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
     if not (is_admin or is_super_admin):
-        await query.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await query.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
     receipt_id = int(query.data.split(":")[2])
@@ -192,9 +208,10 @@ async def cb_channel_reject_receipt(
     wallet_service: WalletService,
     is_super_admin: bool = False,
     is_admin: bool = False,
+    lang: str = "fa",
 ):
     if not (is_admin or is_super_admin):
-        await query.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+        await query.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
         return
 
     receipt_id = int(query.data.split(":")[2])

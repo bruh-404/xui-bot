@@ -186,9 +186,10 @@ async def main() -> None:
     try:
         await bot.set_my_commands(
             [
-                BotCommand(command="start", description="شروع و منوی فروشگاه"),
-                BotCommand(command="menu", description="نمایش منوی اصلی"),
-                BotCommand(command="admin", description="ورود به پنل مدیریت (ویژه ادمین)"),
+                BotCommand(command="start", description="شروع و منوی فروشگاه | Start"),
+                BotCommand(command="menu", description="منوی اصلی | Main menu"),
+                BotCommand(command="lang", description="تغییر زبان | Language | Sprache"),
+                BotCommand(command="admin", description="پنل مدیریت | Admin Panel"),
             ]
         )
         await bot.delete_webhook(drop_pending_updates=True)

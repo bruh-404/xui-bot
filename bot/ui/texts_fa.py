@@ -361,3 +361,8 @@ ANTI_SPAM_TRIGGERED = (
     "🛡 تعداد درخواست‌های شما بیش از حد مجاز است.\n"
     "لطفاً {seconds} ثانیه صبر کنید و سپس دوباره تلاش نمایید."
 )
+BTN_LANGUAGE = "🌐 زبان / Lang"
+CHOOSE_LANGUAGE_TEXT = (
+    "🌐 <b>انتخاب زبان ربات</b>\nChoose your preferred language / Wählen Sie Ihre Sprache:"
+)
+LANGUAGE_UPDATED = "✅ زبان ربات به <b>فارسی</b> تغییر یافت."

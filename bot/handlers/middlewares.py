@@ -10,7 +10,7 @@ from bot.db.models import Admin, AdminRole
 from bot.db.repository import AdminRepository
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import CustomerRepository
-from bot.ui import texts_fa
+from bot.ui.i18n import normalize_lang, tr
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,29 @@ class AuthMiddleware(BaseMiddleware):
             data["is_super_admin"] = is_super
             data["is_admin"] = is_admin
 
+            cust_repo = CustomerRepository(session)
+            raw_lc = getattr(user, "language_code", None)
+            init_lc = raw_lc if isinstance(raw_lc, str) else None
+            if not is_start_command:
+                full_name = getattr(user, "full_name", None) or str(telegram_id)
+                username = getattr(user, "username", None)
+                customer, _ = await cust_repo.upsert_on_start(
+                    telegram_id=telegram_id,
+                    username=username,
+                    full_name=full_name,
+                    language_code=init_lc,
+                )
+            else:
+                customer = await cust_repo.get_by_id(telegram_id)
+
+            lang = (
+                normalize_lang(customer.language)
+                if customer is not None
+                else normalize_lang(init_lc)
+            )
+            data["customer"] = customer
+            data["lang"] = lang
+
             if not is_admin:
                 from bot.db.store_repository import BotSettingsRepository
                 from bot.ui.formatters import to_persian_digits
@@ -82,34 +105,24 @@ class AuthMiddleware(BaseMiddleware):
                     )
                     if not rl.allowed:
                         if rl.notify:
-                            notice = texts_fa.ANTI_SPAM_TRIGGERED.format(
-                                seconds=to_persian_digits(rl.retry_after)
+                            sec_val = (
+                                to_persian_digits(rl.retry_after)
+                                if lang == "fa"
+                                else str(rl.retry_after)
                             )
+                            notice = tr(lang, "ANTI_SPAM_TRIGGERED", seconds=sec_val)
                             if isinstance(event, CallbackQuery):
                                 await event.answer(notice, show_alert=True)
                             elif isinstance(event, Message):
                                 await event.answer(notice)
                         return None
 
-            cust_repo = CustomerRepository(session)
-            if not is_start_command:
-                full_name = getattr(user, "full_name", None) or str(telegram_id)
-                username = getattr(user, "username", None)
-                customer, _ = await cust_repo.upsert_on_start(
-                    telegram_id=telegram_id,
-                    username=username,
-                    full_name=full_name,
-                )
-            else:
-                customer = await cust_repo.get_by_id(telegram_id)
-
-            data["customer"] = customer
-
             if customer and customer.is_blocked and not is_admin:
+                msg_blk = tr(lang, "UNBLOCKED_ONLY_NOTICE")
                 if isinstance(event, CallbackQuery):
-                    await event.answer(texts_fa.UNBLOCKED_ONLY_NOTICE, show_alert=True)
+                    await event.answer(msg_blk, show_alert=True)
                 elif isinstance(event, Message):
-                    await event.answer(texts_fa.UNBLOCKED_ONLY_NOTICE)
+                    await event.answer(msg_blk)
                 return None
 
             is_admin_action = False
@@ -122,10 +135,11 @@ class AuthMiddleware(BaseMiddleware):
 
             if is_admin_action and not is_admin:
                 logger.warning("Unauthorized admin action attempt by Telegram user %s", telegram_id)
+                msg_den = tr(lang, "ACCESS_DENIED")
                 if isinstance(event, CallbackQuery):
-                    await event.answer(texts_fa.ACCESS_DENIED, show_alert=True)
+                    await event.answer(msg_den, show_alert=True)
                 elif isinstance(event, Message):
-                    await event.answer(texts_fa.ACCESS_DENIED)
+                    await event.answer(msg_den)
                 return None
 
         return await handler(event, data)
