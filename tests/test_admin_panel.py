@@ -209,3 +209,47 @@ async def test_server_status_retrieval(admin_panel_env):
 
     inbounds = await adapter.list_inbounds()
     assert len(inbounds) == 2
+
+
+@pytest.mark.asyncio
+async def test_host_resource_stats_and_server_status_card(admin_panel_env):
+    from unittest.mock import MagicMock
+
+    from aiogram.types import CallbackQuery, Message
+
+    from bot.handlers.admin import get_host_resource_stats, handle_server_status
+
+    host_stats = await get_host_resource_stats()
+    expected_keys = {
+        "host_cpu_percent",
+        "host_cpu_cores",
+        "host_ram_used",
+        "host_ram_total",
+        "host_ram_percent",
+        "host_disk_used",
+        "host_disk_total",
+        "host_disk_percent",
+        "bot_ram_mb",
+        "host_uptime",
+    }
+    assert set(host_stats.keys()) == expected_keys
+    assert all(isinstance(v, str) and len(v) > 0 for v in host_stats.values())
+
+    msg = MagicMock(spec=Message)
+    msg.edit_text = AsyncMock()
+    cb = MagicMock(spec=CallbackQuery)
+    cb.message = msg
+    cb.answer = AsyncMock()
+
+    await handle_server_status(
+        callback=cb,
+        is_super_admin=True,
+        panel_client=admin_panel_env["panel_client"],
+    )
+
+    msg.edit_text.assert_called_once()
+    rendered = msg.edit_text.call_args.kwargs.get("text") or msg.edit_text.call_args.args[0]
+    assert "سرور میزبان ربات" in rendered
+    assert "v3.11.0" in rendered
+    assert "GB" in rendered
+    assert "MB" in rendered

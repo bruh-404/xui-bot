@@ -137,6 +137,11 @@ class BotSettings(Base):
     )
     first_purchase_discount_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
+    anti_spam_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    anti_spam_max_requests: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    anti_spam_window_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    anti_spam_ban_seconds: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )

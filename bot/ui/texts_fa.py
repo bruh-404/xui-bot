@@ -214,12 +214,19 @@ CONFIRM_CLOSE_PERIOD = (
 PERIOD_CLOSED_SUCCESS = "✅ دوره صورتحساب با موفقیت بسته شد و در آرشیو ثبت گردید."
 
 SERVER_STATUS_CARD = (
-    "📡 <b>وضعیت اتصال و سلامت پنل:</b>\n\n"
+    "📡 <b>وضعیت اتصال و منابع سرور:</b>\n\n"
+    "🖥 <b>سرور میزبان ربات:</b>\n"
+    "🔹 پردازنده (CPU): <b>{host_cpu_percent}٪</b> ({host_cpu_cores} هسته)\n"
+    "🔹 حافظه رم: <b>{host_ram_used} / {host_ram_total}</b> (<b>{host_ram_percent}٪</b>)\n"
+    "🔹 فضای دیسک: <b>{host_disk_used} / {host_disk_total}</b> (<b>{host_disk_percent}٪</b>)\n"
+    "🔹 مصرف رم ربات: <b>{bot_ram_mb} MB</b>\n"
+    "🔹 آپتایم سرور: <b>{host_uptime}</b>\n\n"
+    "🌐 <b>پنل ریموت سنایی (3x-ui):</b>\n"
     "🔹 نسخهٔ پنل سنایی: <b>{panel_version}</b>\n"
     "🔹 نسخهٔ Xray: <b>{xray_version}</b>\n"
     "🔹 اتصال به پنل: <b>{conn_status}</b>\n"
-    "🔹 پردازنده (CPU): <b>{cpu_percent}٪</b>\n"
-    "🔹 حافظه رم: <b>{mem_used} / {mem_total}</b>\n"
+    "🔹 پردازنده پنل (CPU): <b>{cpu_percent}٪</b>\n"
+    "🔹 حافظه رم پنل: <b>{mem_used} / {mem_total}</b>\n"
     "🔹 تعداد کل اینباندها: <b>{inbounds_count} اینباند</b>\n"
     "🔹 آخرین همگام‌سازی: <b>{last_sync}</b>"
 )
@@ -350,3 +357,7 @@ REFERRAL_INFO = (
 )
 SUPPORT_INFO = "💬 <b>ارتباط با پشتیبانی و ادمین:</b>\n\n{contacts}"
 UNBLOCKED_ONLY_NOTICE = "⛔ دسترسی شما به ربات توسط مدیریت محدود شده است."
+ANTI_SPAM_TRIGGERED = (
+    "🛡 تعداد درخواست‌های شما بیش از حد مجاز است.\n"
+    "لطفاً {seconds} ثانیه صبر کنید و سپس دوباره تلاش نمایید."
+)

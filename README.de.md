@@ -1,53 +1,140 @@
+<div align="center">
+
 # xui-bot
 
-[English](README.md) | [Deutsch](README.de.md) | [فارسی](README.fa.md)
+**Produktiv-Telegram-Storefront, Automatisierung & Server-Buchhaltung für MHSanaei 3x-ui**
 
-Telegram-Shop- und Verwaltungs-Bot für das **[MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui)**-Panel. Der Bot verbindet sich lokal oder von einem **separaten Remote-Server** über die REST-API mit dem Panel, ermöglicht Endnutzern den Kauf von VPN-Tarifen über ein integriertes Wallet und automatisiert Kontingentkontrolle, Testzugänge, Empfehlungsrabatte sowie monatliche Finanzberichte.
+[English](README.md) · [فارسی](README.fa.md) · [Deutsch](README.de.md)
 
----
+[![Built on MHSanaei 3x-ui](https://img.shields.io/badge/Built%20on-MHSanaei%203x--ui%20v3.10.2%20%7C%20v3.11.0-e67e22)](https://github.com/MHSanaei/3x-ui)
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB)](https://www.python.org/downloads/)
+[![OS](https://img.shields.io/badge/OS-Ubuntu%20%7C%20Debian%20%7C%20Windows-4ea94b)](#installation--schnellstart)
+[![Telegram](https://img.shields.io/badge/Telegram-aiogram%203-26A5E4)](https://docs.aiogram.dev/)
 
-## Unterstützte 3x-ui-Versionen
-
-- **Offizielles Panel-Repository:** [https://github.com/MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui)
-- **Getestete Versionen:** `v3.10.x` (verifiziert mit `v3.10.2`) und `v3.11.x` (verifiziert mit `v3.11.0`)
-- Unterstützt **Cookie + CSRF + 2FA**-Authentifizierung mit automatischer Wiederanmeldung (`401`/`404`) sowie **Bearer API Token**.
-- Betrieb sowohl direkt auf dem Panel-Host als auch auf einem **eigenständigen Server** über HTTP/HTTPS möglich.
+</div>
 
 ---
 
-## Funktionsumfang
+## Danksagung & Upstream-Quellenangabe
 
-### Kundenbereich (`/start`)
-- **Automatische Registrierung & Willkommensangebote:** Speichert alle Nutzer beim `/start` in SQLite und zeigt automatisch aktive Rabattcodes sowie Empfehlungsaktionen an.
-- **Konfigurationskategorien & Pakete:** Dynamische Kategorien (z. B. Tunnel, International, Direkt) mit zugewiesenen Inbounds, festen Paketen (inkl. unbegrenztem Traffic mit `limitIp` / `limitHwid`) sowie flexibler GB-Bestellung zum individuellen Preis pro GB.
-- **Wallet & Überweisungsprüfung:** Kunden laden ihr Guthaben in Toman auf und senden ein Foto oder einen Transaktionstext als Beleg. Der Bot leitet den Beleg mit `Accept`- und `Reject`-Buttons an einen Admin-Prüfkanal weiter.
-- **Meine Pakete:** Anzeige aktiver Abos inklusive verbleibendem Datenvolumen (bzw. unbegrenzt), verbleibender Laufzeit, Subscription-Link, einzelnen Config-Links und QR-Code.
-- **Getrennte Testzugänge pro Kategorie:** Einstellbares Volumen, Stundenlaufzeit, `limitIp`, automatische Löschfrist sowie Wahl zwischen unabhängigem Testlimit pro Typ oder globalem Limit (einmalig, wöchentlich, monatlich oder alle N Tage).
-- **Empfehlungsprogramm & Rabattcodes:** Persönliche Einladungslinks, Zähler der eingeladenen und kaufenden Nutzer, Meilenstein-Belohnungen (z. B. je 5 Einladungen ein persönlicher 50.000-Toman-Code mit Sperre bis zur Einlösung) sowie zeitbegrenzte, Erstkauf-, Prozent-, Festbetrag- und benutzergebundene Gutscheine.
-- **Rundnachrichten & Support:** Kontaktbutton für Admin-IDs und Broadcast-Funktion an alle registrierten Nutzer.
+Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsclient auf Basis von **[MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui)** (getestet mit `v3.10.2` und `v3.11.0`). Besonderer Dank und volle Anerkennung gelten **[MHSanaei](https://github.com/MHSanaei)** sowie allen **3x-ui-Mitwirkenden** für das Xray-Kernpanel, die Multi-Inbound-Verwaltung, den Subscription-Dienst und die REST-API.
 
-### Verwaltung, Automatisierung & Finanzen (`/admin`)
-- **Einzel-Admin-Steuerung:** Verwaltung von Kategorien, Inbounds, Paketen, gefilterten Nutzerlisten (Tunnel / International / Test / Alle), Hinzufügen/Ändern/Zurücksetzen von Volumen und Laufzeit, Sperren und zweistufiges Löschen.
-- **Enforcer & Benachrichtigungen:** Summiert alle 60 Sekunden den Verbrauch über alle Inbounds eines Nutzers (unter Berücksichtigung von `totalGB = 0`), sendet Warnungen **1 Tag vor Ablauf** und bei **< 1 GB Restvolumen** und entfernt abgelaufene Accounts nach konfigurierbaren Tagen automatisch aus dem Panel.
-- **Serverkosten & Monatlicher Finanz-Excel-Report (RTL):** Erfassung beliebig vieler fester monatlicher Serverkosten inklusive Kauf- und Verlängerungsdatum sowie variabler GB-Einkaufskosten pro Kategorie (z. B. kostenpflichtiges Tunneling vs. kostenloses International). **2 Tage vor Ablauf jedes Servers** wird automatisch eine mehrblättrige Excel-Auswertung (Transaktionen, Gesamtumsatz, feste Serverkosten, variable Traffic-Kosten und Reingewinn) an den Admin gesendet.
+- **Upstream-Repository:** [https://github.com/MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui)
+- **Unterstützte Panel-Versionen:** `v3.10.x` (verifiziert auf `v3.10.2`) und `v3.11.x` (verifiziert auf `v3.11.0`)
+- **Authentifizierung:** Cookie + CSRF + TOTP-2FA (inkl. automatischem Re-Login bei `401`/`404`) sowie Bearer-API-Token
+- **Topologie:** Läuft wahlweise auf demselben Host wie `3x-ui` oder auf einem separaten Remote-VPS über HTTP/HTTPS
+
+---
+
+## Hauptfunktionen
+
+### 1. Kunden-Storefront & Toman-Wallet
+- Automatische Speicherung jedes Nutzers bei `/start` in SQLite, sodass der Administrator jederzeit Rundsendungen (`text`, `photo`, `video`, `document`) an alle Nutzer verschicken kann.
+- Integriertes Toman-Wallet mit vom Administrator konfigurierbarer Bankkarte für Überweisungen.
+- Foto- oder Textbelege werden automatisch an einen Verifizierungskanal mit Inline-Buttons für `Accept` und `Reject` weitergeleitet.
+- Bereich `Meine Pakete` mit Restvolumen (oder Unbegrenzt-Status), Restlaufzeit, Subscription-Link, einzelnen Config-Links und QR-Codes.
+
+### 2. Dynamische Config-Typen, Tarife & Test-Accounts
+- Der Admin legt beliebige Config-Typen (z. B. Tunnel oder International) an, verknüpft `3x-ui`-Inbounds und erstellt feste Pakete (inkl. unbegrenztem Datenvolumen `totalGB = 0` mit `limitIp` und `limitHwid`) oder nutzungsbasierten GB-Kauf.
+- Dediziertes Test-Account-System mit Auswahl einzelner Inbound-Teilmengen je Config-Typ, eigenem Volumen-, Zeit- und IP-Limit sowie globalem oder typabhängigem einmaligem/periodischem Cooldown.
+- Automatische Bereinigung abgelaufener Test-, Tunnel- und International-Accounts nach konfigurierbarer Aufbewahrungsfrist.
+
+### 3. Empfehlungsprogramm, Rabattcodes & Support
+- Einladungslinks mit Zählung geworbener Nutzer und kaufender Empfehlungen.
+- Meilenstein-Kampagnen mit optionaler Belohnungssperre bis zur Einlösung des aktiven Gutscheins sowie Erstkauf-, Prozent-, Festbetrags-, zeit- und kontogebundene Rabattcodes.
+- Einstellbarer Support-Kontakt direkt über das Admin-Menü.
+
+### 4. Automatisierung, Kontingent-Durchsetzung & Lebenszyklus
+- `APScheduler`-Hintergrundjobs prüfen alle 60 Sekunden den Gesamtverbrauch über gemeinsam genutzte `subId`-Clients und berücksichtigen dabei zuverlässig unbegrenzte `totalGB = 0`-Tarife.
+- Automatische Kundenwarnungen bei unter 24 Stunden Restlaufzeit oder weniger als 1 GB Restvolumen.
+
+### 5. Sicherheit, Anti-Spam-Schutz & Automatischer Neustart
+- **Automatische Wiederherstellung nach Neustart / Stromausfall:** Die Unit `xui-bot.service` nutzt `After=network-online.target`, `Wants=network-online.target`, `Restart=always`, `RestartSec=5s` und `StartLimitIntervalSec=0`. Nach jedem Server-Reboot oder Ausfall startet systemd den Bot automatisch wieder, sobald das Netzwerk bereit ist.
+- **Vom Admin schaltbarer Anti-Spam-Schutz:** Ein `SlidingWindowRateLimiter` in `AuthMiddleware` blockiert ununterbrochene Request-Floods regulärer Nutzer. Der Admin kann den Schutz jederzeit ein-/ausschalten und das Anfragelimit, Zeitfenster sowie die Sperrdauer konfigurieren; während einer Sperre werden Folge-Anfragen still verworfen (`SUPER_ADMIN_ID` ist stets ausgenommen).
+- **Live-Ressourcenmonitor für Host & Panel:** Im Serverstatus-Panel (`adm:status`) sieht der Admin live die Auslastung des **Bot-Host-Servers** (`psutil` CPU%, Kerne, RAM belegt/gesamt/%, Festplatte belegt/gesamt/%, Bot-Prozess-RAM in MB, Server-Uptime) parallel zu den Kennzahlen des **Remote-3x-ui-Panels** (Panel-/Xray-Version, Online-Status, Panel-CPU/-RAM, Inbound-Anzahl).
+
+### 6. Iran-Server-Buchhaltung & RTL-Excel-Berichte
+- Verwaltung monatlicher Server mit festen Mietkosten und Verlängerungsdaten sowie Kosten pro GB Rechenzentrumstraffic je Config-Typ.
+- Automatischer Versand eines mehrseitigen RTL-Excel-Berichts (`openpyxl`) 2 Tage vor Serververlängerung inklusive erfolgreicher Transaktionen, Umsatz, Server-Fixkosten, dynamischen Tunnelkosten und Nettogewinn.
+- Monatliche Verkaufs-Exporte auf Abruf sowie 12-Perioden-Archivierung.
+
+---
+
+## Projektstruktur
+
+```text
+xui-bot/
+├── bot/
+│   ├── main.py
+│   ├── config.py
+│   ├── db/
+│   │   ├── models.py
+│   │   ├── session.py
+│   │   ├── repository.py
+│   │   ├── store_repository.py
+│   │   └── migrations/
+│   ├── panel/
+│   │   ├── client.py
+│   │   ├── exceptions.py
+│   │   ├── links.py
+│   │   ├── types.py
+│   │   └── adapters/
+│   ├── services/
+│   │   ├── anti_spam.py
+│   │   ├── billing.py
+│   │   ├── discounts.py
+│   │   ├── enforcer.py
+│   │   ├── excel.py
+│   │   ├── finance.py
+│   │   ├── store.py
+│   │   ├── users.py
+│   │   └── wallet.py
+│   ├── handlers/
+│   │   ├── admin.py
+│   │   ├── admin_store.py
+│   │   ├── billing.py
+│   │   ├── create_user.py
+│   │   ├── middlewares.py
+│   │   ├── start.py
+│   │   ├── store.py
+│   │   ├── users.py
+│   │   └── wallet.py
+│   └── ui/
+│       ├── formatters.py
+│       ├── keyboards.py
+│       ├── qr.py
+│       └── texts_fa.py
+├── scripts/
+│   └── preflight.py
+├── docs/
+│   └── panel-api-notes.md
+├── tests/
+├── install.sh
+├── xui-bot.service
+├── alembic.ini
+├── pyproject.toml
+├── requirements.txt
+└── .env.example
+```
 
 ---
 
 ## Voraussetzungen
 
-- **Betriebssystem:** Ubuntu 20.04+ oder Debian 11+ (für `install.sh` mit systemd)
-- **Python:** `3.11` oder neuer (`python3`, `python3-venv`, `python3-pip`)
-- **Systempakete:** `curl`, `git`
-- **Zugangsdaten:**
-  - Telegram-Bot-Token über [@BotFather](https://t.me/BotFather)
-  - Numerische Telegram-ID des Administrators
-  - Erreichbares `MHSanaei/3x-ui`-Panel (`v3.10.x` oder `v3.11.x`)
+| Komponente | Anforderung | Hinweise |
+| --- | --- | --- |
+| **Upstream-Panel** | `MHSanaei/3x-ui` (`v3.10.2` – `v3.11.0`) | Cookie+CSRF+2FA oder Bearer-API-Token |
+| **Betriebssystem** | Ubuntu 20.04+ / Debian 11+ (VPS) oder Windows | `install.sh` + `systemd` für Ubuntu/Debian |
+| **Python** | `3.11` oder `3.12` (`python3-venv`, `pip`) | Asynchrone Basis (`aiogram 3`, `SQLAlchemy 2`) |
+| **Systempakete** | `curl`, `git`, `systemd` | Werden von `install.sh` automatisch installiert |
+| **Bibliotheken** | `aiogram`, `httpx`, `psutil`, `openpyxl`, `APScheduler` | Vollständige Liste in [`requirements.txt`](requirements.txt) |
+| **Zugangsdaten** | Bot-Token + Super-Admin-ID + Panel-URL | Token über [@BotFather](https://t.me/BotFather) |
 
 ---
 
-## Installation mit `install.sh`
+## Installation & Schnellstart
 
-### Schnelle Installation (Ubuntu / Debian)
+### Option A — Automatisierte VPS-Installation (Ubuntu / Debian)
 
 ```bash
 git clone https://github.com/bruh-404/xui-bot.git
@@ -56,68 +143,71 @@ chmod +x install.sh
 sudo ./install.sh
 ```
 
-Das Skript fragt schrittweise ab:
-1. Telegram-Bot-Token
-2. Numerische Telegram-ID des Admins
-3. Vollständige URL des `3x-ui`-Panels (inklusive Port und `webBasePath`, z. B. `https://panel.example.com:2053/path`)
-4. Benutzername, Passwort (versteckte Eingabe), optionales 2FA-Geheimnis und TLS-Prüfung
+Während des Setups fragt `install.sh` interaktiv ab:
+1. **Telegram-Bot-Token** (`BOT_TOKEN`)
+2. **Numerische Telegram-ID des Super-Admins** (`SUPER_ADMIN_ID`)
+3. **Vollständige 3x-ui-Panel-URL** (`PANEL_URL`, inkl. Port und `webBasePath`, z. B. `https://panel.example.com:2053/path`)
+4. **Panel-Benutzername, Passwort, optionales 2FA-Secret & SSL-Prüfung**
 
-Anschließend übernimmt `install.sh` automatisch:
-- Installation der Systemabhängigkeiten und Einrichtung von `/opt/xui-bot/.venv`
-- Sicheres Schreiben der Datei `.env` (`chmod 600`)
-- Live-Verbindungstest zum Panel via `scripts/preflight.py` (Login, Versionserkennung, Inbound-Abruf)
-- Ausführung der Datenbankmigrationen (`alembic upgrade head`)
-- Einrichtung und Start des Dienstes `/etc/systemd/system/xui-bot.service`
+Anschließend übernimmt das Skript automatisch:
+1. Installation der OS-Pakete (`python3`, `python3-venv`, `python3-pip`, `curl`, `git`).
+2. Bereitstellung unter `/opt/xui-bot` inkl. Python-`.venv`.
+3. Schreiben der `/opt/xui-bot/.env` mit `chmod 600`.
+4. Verbindungstest über `scripts/preflight.py` inkl. `3x-ui`-Versionserkennung.
+5. Datenbank-Migration via `alembic upgrade head`.
+6. Einrichtung und Aktivierung von `/etc/systemd/system/xui-bot.service` für den automatischen Start nach jedem Neustart.
 
-### Verwaltungsbefehle
+#### Verwaltungsbefehle des Installers
+
+| Befehl | Funktion |
+| --- | --- |
+| `sudo ./install.sh status` | `systemd`-Status und aktuelle `journalctl`-Logs anzeigen |
+| `sudo ./install.sh update` | Updates abrufen, Pakete installieren, DB migrieren und Dienst neu starten |
+| `sudo ./install.sh reconfigure` | `.env` neu konfigurieren, Panel-Verbindung prüfen und neu starten |
+| `sudo ./install.sh uninstall` | Optionales Backup von `data/bot.db` sowie Entfernung von Dienst und `/opt/xui-bot` |
+
+### Option B — Manuelle Einrichtung (Entwicklung / Windows / Linux)
 
 ```bash
-sudo ./install.sh status       # Dienststatus und aktuelle Logs anzeigen
-sudo ./install.sh update       # Code aktualisieren, Pakete/Migrationen ausführen & neu starten
-sudo ./install.sh reconfigure  # Zugangsdaten neu setzen, testen & neu starten
-sudo ./install.sh uninstall    # Optionales DB-Backup anlegen & Dienst/Verzeichnis entfernen
-```
-
-### Manuelle Installation
-
-```bash
+git clone https://github.com/bruh-404/xui-bot.git
+cd xui-bot
 python3 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
 alembic upgrade head
 python -m bot.main
 ```
 
----
-
-## Verzeichnisstruktur
-
-```text
-xui-bot/
-├── bot/
-│   ├── main.py                 # Startpunkt, Dependency-Wiring & Scheduler
-│   ├── config.py               # Pydantic-Konfiguration (.env)
-│   ├── db/                     # SQLAlchemy-2-Modelle, Repositories & Alembic-Migrationen
-│   ├── panel/                  # HTTP-Client (Session/CSRF/Bearer) & Adapter (v3.10 / v3.11)
-│   ├── services/               # Shop, Wallet, Rabatte, Enforcer, Finanzen, Excel & Abrechnung
-│   ├── handlers/               # Telegram-Router & Zugriffs-Middleware
-│   └── ui/                     # Inline-Keyboards, persische Texte, Formatierer & QR
-├── scripts/preflight.py        # Vorab-Verbindungsprüfung zum 3x-ui-Panel
-├── docs/panel-api-notes.md     # Dokumentation der 3x-ui REST-Endpunkte
-├── tests/                      # Automatisierte Unit- & End-to-End-Tests
-├── install.sh                  # Interaktives Installationsskript
-├── xui-bot.service             # systemd-Service-Vorlage
-├── alembic.ini                 # Alembic-Konfiguration
-├── pyproject.toml              # Pytest- & Ruff-Konfiguration
-└── requirements.txt            # Python-Abhängigkeiten
-```
+Unter Windows PowerShell vorab `.venv\Scripts\Activate.ps1` aktivieren.
 
 ---
 
-## Tests ausführen
+## Umgebungsvariablen (`.env`)
+
+| Variable | Beschreibung |
+| --- | --- |
+| `BOT_TOKEN` | Telegram-Bot-Token von BotFather |
+| `SUPER_ADMIN_ID` | Numerische Telegram-ID des einzigen Haupt-Administrators |
+| `PANEL_URL` | Basis-URL zu `MHSanaei/3x-ui` inkl. Port und webBasePath |
+| `PANEL_USERNAME` | Benutzername für das Panel |
+| `PANEL_PASSWORD` | Passwort für das Panel |
+| `PANEL_LOGIN_SECRET` | Optionales TOTP-2FA-Secret |
+| `PANEL_API_TOKEN` | Optionaler statischer Bearer-API-Token |
+| `PANEL_VERIFY_SSL` | `true` für gültige Zertifikate, `false` für Self-Signed |
+| `PANEL_TIMEOUT` | HTTP-Timeout in Sekunden (Standard `15`) |
+| `DATABASE_URL` | Asynchrone SQLAlchemy-URL (Standard `sqlite+aiosqlite:///data/bot.db`) |
+| `CUSTOM_SUB_URL` | Optionale benutzerdefinierte Subscription-Basis-URL |
+| `ENFORCER_INTERVAL_SECONDS` | Prüfintervall für Kontingent/Ablauf in Sekunden (Standard `60`) |
+| `NOTIFY_INTERVAL_MINUTES` | Intervall für Kunden- und Serverwarnungen in Minuten (Standard `15`) |
+| `CLEANUP_INTERVAL_MINUTES` | Bereinigungsintervall abgelaufener Clients in Minuten (Standard `60`) |
+
+---
+
+## Tests & Code-Qualität
 
 ```bash
 pytest
 ruff check .
+ruff format --check .
 ```

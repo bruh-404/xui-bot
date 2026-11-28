@@ -1,6 +1,8 @@
 [Unit]
 Description=3x-ui Telegram Management Bot
-After=network.target
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

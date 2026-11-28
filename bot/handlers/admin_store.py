@@ -67,6 +67,9 @@ class AdminStoreSG(StatesGroup):
     set_support = State()
     set_welcome = State()
     set_test_cooldown_custom = State()
+    antispam_max = State()
+    antispam_window = State()
+    antispam_ban = State()
 
     broadcast_msg = State()
 
@@ -879,13 +882,19 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
         else "یکسان برای کل ربات"
     )
     cd_fa = "فقط یک‌بار همیشگی" if s.test_cooldown_days <= 0 else f"هر {s.test_cooldown_days} روز"
+    antispam_fa = (
+        f"🟢 فعال ({s.anti_spam_max_requests} درخواست / {s.anti_spam_window_seconds} ثانیه | بن {s.anti_spam_ban_seconds} ثانیه)"
+        if s.anti_spam_enabled
+        else "🔴 غیرفعال"
+    )
 
     text = (
         "⚙️ <b>تنظیمات ربات، پرداخت و تست</b>\n\n"
         f"💳 شماره کارت: <code>{s.card_number or 'تنظیم نشده'}</code> ({s.card_holder_name or '-'})\n"
         f"📢 کانال رسید پرداخت: <code>{s.receipt_channel_id or 'تنظیم نشده'}</code>\n"
         f"💬 آیدی پشتیبانی: {s.support_contacts or 'پیش‌فرض (آیدی ادمین)'}\n"
-        f"🧪 محدودیت تست: <b>{scope_fa}</b> | بازه: <b>{cd_fa}</b>"
+        f"🧪 محدودیت تست: <b>{scope_fa}</b> | بازه: <b>{cd_fa}</b>\n"
+        f"🛡 ضداسپم: <b>{antispam_fa}</b>"
     )
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -904,6 +913,12 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
                 )
             ],
             [
+                InlineKeyboardButton(
+                    text="🛡 تنظیمات ضداسپم و محدودیت درخواست",
+                    callback_data="adm:set_antispam",
+                )
+            ],
+            [
                 InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="nav:admin_panel"),
                 InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
             ],
@@ -911,6 +926,130 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
     )
     await safe_edit_message(query, text=text, reply_markup=kb)
     await query.answer()
+
+
+_ANTISPAM_STATE_FIELDS = {
+    AdminStoreSG.antispam_max.state: ("anti_spam_max_requests", 3, 200),
+    AdminStoreSG.antispam_window.state: ("anti_spam_window_seconds", 2, 300),
+    AdminStoreSG.antispam_ban.state: ("anti_spam_ban_seconds", 5, 86400),
+}
+
+_ANTISPAM_EDIT_PROMPTS = {
+    "max": (
+        AdminStoreSG.antispam_max,
+        "🔢 حداکثر تعداد درخواست مجاز در بازه را وارد کنید (بین ۳ تا ۲۰۰، مثلاً <code>15</code>):",
+    ),
+    "window": (
+        AdminStoreSG.antispam_window,
+        "⏱ بازه زمانی سنجش اسپم را به ثانیه وارد کنید (بین ۲ تا ۳۰۰، مثلاً <code>10</code>):",
+    ),
+    "ban": (
+        AdminStoreSG.antispam_ban,
+        "⏳ مدت محدودیت موقت کاربر متخلف را به ثانیه وارد کنید (بین ۵ تا ۸۶۴۰۰، مثلاً <code>60</code>):",
+    ),
+}
+
+
+def _build_antispam_view(s) -> tuple[str, InlineKeyboardMarkup]:
+    status_fa = "🟢 فعال" if s.anti_spam_enabled else "🔴 غیرفعال"
+    toggle_label = "🔴 غیرفعال کردن ضداسپم" if s.anti_spam_enabled else "🟢 فعال کردن ضداسپم"
+    text = (
+        "🛡 <b>تنظیمات محافظت ضداسپم (آنتی‌اسپم)</b>\n\n"
+        f"🔹 وضعیت فعلی: <b>{status_fa}</b>\n"
+        f"🔹 سقف درخواست مجاز: <b>{s.anti_spam_max_requests}</b> درخواست\n"
+        f"🔹 بازه زمانی سنجش: <b>{s.anti_spam_window_seconds}</b> ثانیه\n"
+        f"🔹 مدت مسدودسازی موقت: <b>{s.anti_spam_ban_seconds}</b> ثانیه\n\n"
+        "<i>در صورت فعال بودن، کاربرانی که درخواست‌های پیاپی و رگباری ارسال کنند موقتاً مسدود می‌شوند (ادمین اصلی معاف است).</i>"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=toggle_label, callback_data="adm:antispam_tog")],
+            [
+                InlineKeyboardButton(
+                    text="🔢 تغییر سقف درخواست", callback_data="adm:antispam_edit:max"
+                ),
+                InlineKeyboardButton(
+                    text="⏱ تغییر بازه زمانی", callback_data="adm:antispam_edit:window"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⏳ تغییر مدت بن موقت", callback_data="adm:antispam_edit:ban"
+                )
+            ],
+            [
+                InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:store_settings"),
+                InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
+            ],
+        ]
+    )
+    return text, kb
+
+
+@router.callback_query(F.data == "adm:set_antispam")
+async def cb_set_antispam(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    await state.clear()
+    async with db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+    text, kb = _build_antispam_view(s)
+    await safe_edit_message(query, text=text, reply_markup=kb)
+    await query.answer()
+
+
+@router.callback_query(F.data == "adm:antispam_tog")
+async def cb_antispam_toggle(query: CallbackQuery, db_manager: DatabaseManager):
+    async with db_manager.session() as session:
+        repo = BotSettingsRepository(session)
+        s = await repo.get()
+        s = await repo.update(anti_spam_enabled=not s.anti_spam_enabled)
+    text, kb = _build_antispam_view(s)
+    await safe_edit_message(query, text=text, reply_markup=kb)
+    await query.answer("وضعیت ضداسپم به‌روزرسانی شد.")
+
+
+@router.callback_query(F.data.startswith("adm:antispam_edit:"))
+async def cb_antispam_edit(query: CallbackQuery, state: FSMContext):
+    key = query.data.split(":")[-1]
+    if key not in _ANTISPAM_EDIT_PROMPTS:
+        await query.answer("گزینه نامعتبر است.", show_alert=True)
+        return
+    target_state, prompt = _ANTISPAM_EDIT_PROMPTS[key]
+    await state.set_state(target_state)
+    await safe_edit_message(query, text=prompt, reply_markup=cancel_keyboard())
+    await query.answer()
+
+
+@router.message(AdminStoreSG.antispam_max)
+@router.message(AdminStoreSG.antispam_window)
+@router.message(AdminStoreSG.antispam_ban)
+async def msg_antispam_value(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    current_state = await state.get_state()
+    meta = _ANTISPAM_STATE_FIELDS.get(current_state or "")
+    if not meta:
+        await state.clear()
+        return
+    field_name, min_val, max_val = meta
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    try:
+        val = int(raw)
+        if not (min_val <= val <= max_val):
+            raise ValueError
+    except ValueError:
+        await message.answer(
+            f"❌ لطفاً یک عدد صحیح بین {min_val} تا {max_val} ارسال کنید.",
+            reply_markup=cancel_keyboard(),
+        )
+        return
+    await state.clear()
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(**{field_name: val})
+    await message.answer(
+        "✅ تنظیمات ضداسپم ذخیره شد.", reply_markup=_back_to_admin_kb("adm:set_antispam")
+    )
 
 
 @router.callback_query(F.data == "adm:set_card")

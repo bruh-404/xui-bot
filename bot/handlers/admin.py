@@ -1,6 +1,10 @@
+import asyncio
 import logging
 import os
+import time
+from datetime import datetime, timezone
 
+import psutil
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -533,6 +537,38 @@ async def handle_download_archive(
     await callback.answer()
 
 
+def _format_uptime(seconds: int) -> str:
+    days, rem = divmod(max(0, seconds), 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = max(1, rem // 60)
+    if days > 0:
+        return to_persian_digits(f"{days} روز و {hours} ساعت")
+    if hours > 0:
+        return to_persian_digits(f"{hours} ساعت و {minutes} دقیقه")
+    return to_persian_digits(f"{minutes} دقیقه")
+
+
+async def get_host_resource_stats() -> dict[str, str]:
+    cpu_pct = await asyncio.to_thread(psutil.cpu_percent, 0.15)
+    cpu_cores = psutil.cpu_count(logical=True) or 1
+    vm = psutil.virtual_memory()
+    disk = psutil.disk_usage(os.path.abspath(os.sep))
+    proc_rss = psutil.Process(os.getpid()).memory_info().rss
+    uptime_sec = max(0, int(time.time() - psutil.boot_time()))
+    return {
+        "host_cpu_percent": to_persian_digits(f"{cpu_pct:.1f}"),
+        "host_cpu_cores": to_persian_digits(cpu_cores),
+        "host_ram_used": format_bytes(vm.used),
+        "host_ram_total": format_bytes(vm.total),
+        "host_ram_percent": to_persian_digits(f"{vm.percent:.1f}"),
+        "host_disk_used": format_bytes(disk.used),
+        "host_disk_total": format_bytes(disk.total),
+        "host_disk_percent": to_persian_digits(f"{disk.percent:.1f}"),
+        "bot_ram_mb": to_persian_digits(f"{proc_rss / (1024 * 1024):.1f}"),
+        "host_uptime": _format_uptime(uptime_sec),
+    }
+
+
 @router.callback_query(F.data == "adm:status")
 async def handle_server_status(
     callback: CallbackQuery,
@@ -567,11 +603,11 @@ async def handle_server_status(
         logger.warning("Error fetching server status: %s", e)
         conn_status = texts_fa.PANEL_OFFLINE
 
-    from datetime import datetime, timezone
-
+    host_stats = await get_host_resource_stats()
     last_sync = format_jalali_date(datetime.now(timezone.utc))
 
     text = texts_fa.SERVER_STATUS_CARD.format(
+        **host_stats,
         panel_version=panel_version,
         xray_version=xray_version,
         conn_status=conn_status,

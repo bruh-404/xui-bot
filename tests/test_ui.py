@@ -183,3 +183,71 @@ async def test_auth_middleware_gates_admin_and_registers_customers(tmp_path):
     assert data["admin"].role == AdminRole.SUPER_ADMIN.value
 
     await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_anti_spam_blocks_flood_and_toggles_and_exempts_admin(tmp_path):
+    from aiogram.types import CallbackQuery
+
+    from bot.db.session import DatabaseManager
+    from bot.db.store_repository import BotSettingsRepository
+    from bot.services.anti_spam import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter()
+    assert limiter.check(1, 3, 10, 60, now=100.0).allowed is True
+    assert limiter.check(1, 3, 10, 60, now=101.0).allowed is True
+    assert limiter.check(1, 3, 10, 60, now=102.0).allowed is True
+    blocked = limiter.check(1, 3, 10, 60, now=103.0)
+    assert blocked.allowed is False
+    assert blocked.notify is True
+    muted = limiter.check(1, 3, 10, 60, now=104.0)
+    assert muted.allowed is False
+    assert muted.notify is False
+    assert limiter.check(1, 3, 10, 60, now=165.0).allowed is True
+
+    db_path = tmp_path / "antispam_test.db"
+    manager = DatabaseManager(f"sqlite:///{db_path}")
+    await manager.init_db(super_admin_id=999999999)
+
+    async with manager.session() as session:
+        await BotSettingsRepository(session).update(
+            anti_spam_enabled=True,
+            anti_spam_max_requests=3,
+            anti_spam_window_seconds=10,
+            anti_spam_ban_seconds=60,
+        )
+
+    middleware = AuthMiddleware(manager, super_admin_id=999999999)
+    mock_handler = AsyncMock(return_value="ok")
+    cust_user = MagicMock(id=555666777, username="spammer", full_name="Spammer")
+    mock_cb = MagicMock(spec=CallbackQuery)
+    mock_cb.data = "nav:menu"
+    mock_cb.answer = AsyncMock()
+
+    for _ in range(3):
+        res = await middleware(mock_handler, mock_cb, {"event_from_user": cust_user})
+        assert res == "ok"
+
+    res_blocked = await middleware(mock_handler, mock_cb, {"event_from_user": cust_user})
+    assert res_blocked is None
+    assert mock_cb.answer.call_count == 1
+    assert mock_cb.answer.call_args.kwargs.get("show_alert") is True
+
+    res_silent = await middleware(mock_handler, mock_cb, {"event_from_user": cust_user})
+    assert res_silent is None
+    assert mock_cb.answer.call_count == 1
+
+    admin_user = MagicMock(id=999999999, username="admin", full_name="Admin")
+    for _ in range(6):
+        res_adm = await middleware(mock_handler, mock_cb, {"event_from_user": admin_user})
+        assert res_adm == "ok"
+
+    async with manager.session() as session:
+        await BotSettingsRepository(session).update(anti_spam_enabled=False)
+
+    other_user = MagicMock(id=888777666, username="normal", full_name="Normal")
+    for _ in range(6):
+        res_ok = await middleware(mock_handler, mock_cb, {"event_from_user": other_user})
+        assert res_ok == "ok"
+
+    await manager.close()

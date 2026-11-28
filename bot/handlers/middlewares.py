@@ -35,6 +35,9 @@ class AuthMiddleware(BaseMiddleware):
         super().__init__()
         self.db_manager = db_manager
         self.super_admin_id = super_admin_id
+        from bot.services.anti_spam import SlidingWindowRateLimiter
+
+        self.rate_limiter = SlidingWindowRateLimiter()
 
     async def __call__(
         self,
@@ -62,6 +65,29 @@ class AuthMiddleware(BaseMiddleware):
             )
             data["admin"] = admin
             data["is_super_admin"] = is_super
+
+            if not is_super:
+                from bot.db.store_repository import BotSettingsRepository
+                from bot.ui.formatters import to_persian_digits
+
+                settings = await BotSettingsRepository(session).get()
+                if settings.anti_spam_enabled:
+                    rl = self.rate_limiter.check(
+                        user_id=telegram_id,
+                        max_requests=settings.anti_spam_max_requests,
+                        window_seconds=settings.anti_spam_window_seconds,
+                        ban_seconds=settings.anti_spam_ban_seconds,
+                    )
+                    if not rl.allowed:
+                        if rl.notify:
+                            notice = texts_fa.ANTI_SPAM_TRIGGERED.format(
+                                seconds=to_persian_digits(rl.retry_after)
+                            )
+                            if isinstance(event, CallbackQuery):
+                                await event.answer(notice, show_alert=True)
+                            elif isinstance(event, Message):
+                                await event.answer(notice)
+                        return None
 
             cust_repo = CustomerRepository(session)
             if not is_start_command:
