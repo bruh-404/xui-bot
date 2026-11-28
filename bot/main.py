@@ -13,6 +13,7 @@ from bot.config import Settings, get_settings
 from bot.db.session import DatabaseManager
 from bot.handlers import (
     admin,
+    admin_discounts,
     admin_store,
     billing,
     create_user,
@@ -185,6 +186,7 @@ async def main() -> None:
     dp.include_router(start.router)
     dp.include_router(wallet.router)
     dp.include_router(store.router)
+    dp.include_router(admin_discounts.router)
     dp.include_router(admin_store.router)
     dp.include_router(create_user.router)
     dp.include_router(users.router)

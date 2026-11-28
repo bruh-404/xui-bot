@@ -50,7 +50,7 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
   4. **Zeitgesteuerte Events** — aktiv bis zu einem definierten Endzeitpunkt.
   5. **Wiederholungskäufe** — z. B. Rabatt nach 4 bezahlten Käufen für den 5. Kauf (`0`-Toman-Gratisbestellungen und Tests zählen nicht).
   6. **Erste bestätigte Aufladung eines Geworbenen** — Belohnung erst nach Admin-Freigabe des Zahlungsbelegs (atomar, Mindestbetrag, kein Selbst-Referral, eindeutiges Kredit-Ledger).
-- **Paketgebundene Rabatt- & Geschenkcodes:** Unterstützt **Prozent (`%`)**, **Festbetrag (Toman)** sowie **einmaligen Gratis-Kauf für einen bestimmten Config-Typ und gezielt ausgewählte Pakete** (einlösbar genau einmal für eines der freigegebenen Pakete), inkl. Zeitlimit, atomarem Nutzungslimit und Client-Zuweisung.
+- **Live-Vorschau-Kontrollzentrum für Rabatte & Kampagnen:** Übersichtliche 4-Bereiche-Steuerung (`Rabattcode erstellen`, `Codes verwalten` mit Filtern `Alle / Aktiv / Persönlich / Gratis` und Direktbearbeitung, `Kampagnen & Events`, `Erstbestellungs-Rabatt`) mit interaktiven Live-Vorschau-Karten, bei denen jedes Feld vor dem Speichern frei angepasst werden kann. Unterstützt **Prozent (`%`)**, **Festbetrag (Toman)** sowie **einmaligen Gratis-Kauf für einen bestimmten Config-Typ und gezielt ausgewählte Pakete** (einlösbar genau einmal für eines der freigegebenen Pakete), inkl. Zeitlimit, atomarem Nutzungslimit und Client-Zuweisung.
 - **Getrennter Support- & Verwaltungs-Admin:** Im Support-Bereich wird ausschließlich der konfigurierte Support-Kontakt angezeigt — die numerische ID des Verwaltungs-Admins wird niemals offengelegt. Rundsendungen (`text`, `photo`, `video`, `document`) inklusive.
 
 ### 4. Multi-Admin-Verwaltung, Automatisierung & Lebenszyklus
@@ -102,6 +102,7 @@ xui-bot/
 │   │   └── wallet.py
 │   ├── handlers/
 │   │   ├── admin.py
+│   │   ├── admin_discounts.py
 │   │   ├── admin_store.py
 │   │   ├── billing.py
 │   │   ├── create_user.py

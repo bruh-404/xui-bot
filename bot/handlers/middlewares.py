@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 ADMIN_ONLY_PREFIXES = (
     "adm:",
+    "dc_b:",
+    "camp_b:",
     "uact:",
     "user_",
     "create_sec:",

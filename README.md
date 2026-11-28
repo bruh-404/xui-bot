@@ -50,7 +50,7 @@ This project is a standalone management, storefront, and automation client built
   4. **Time-Limited Events** — active until a configured end timestamp.
   5. **Repeat Purchases** — e.g., earn a discount after 4 paid orders for the 5th purchase (`0`-Toman free orders and trials never count).
   6. **Referral First Approved Top-Up** — rewards the referrer once an invited user's first payment receipt is approved by an admin (protected by atomic approval, minimum-amount floor, self-referral blocking, and unique credit ledgers).
-- **Package-Scoped Discount & Gift Codes:** Supports **percentage (`%`)**, **fixed Toman**, and **single free-purchase gift codes** scoped to a specific config type **and specific selectable packages** (the user can redeem only once on one of the allowed packages). Codes support hour/day expiration (`6h`, `1d`, `7d`, `30d`, unlimited), atomic max-use limits, first-purchase rules, and single-client targeting.
+- **Live-Preview Discount & Campaign Control Center:** Modular 4-section admin hub (`Create Discount`, `Manage Codes` with `All / Active / Personal / Free` filters and in-place editing, `Campaigns & Events`, and `First-Purchase Auto Discount`) with single-card live-preview builders so admins edit any field in any order before saving. Supports **percentage (`%`)**, **fixed Toman**, and **single free-purchase gift codes** scoped to a specific config type **and specific selectable packages** (the user can redeem only once on one of the allowed packages), with hour/day expiration (`6h`, `1d`, `7d`, `30d`, unlimited), atomic max-use limits, first-purchase rules, and single-client targeting.
 - **Separated Support & Management Admins:** The Support Contact page displays only the explicitly configured support admin contact and never exposes the management admin's numeric Telegram ID. Multi-type broadcast sender (`text`, `photo`, `video`, `document`) included.
 
 ### 4. Multi-Admin Access, Quota Enforcement & Lifecycle
@@ -103,6 +103,7 @@ xui-bot/
 │   │   └── wallet.py
 │   ├── handlers/
 │   │   ├── admin.py
+│   │   ├── admin_discounts.py
 │   │   ├── admin_store.py
 │   │   ├── billing.py
 │   │   ├── create_user.py

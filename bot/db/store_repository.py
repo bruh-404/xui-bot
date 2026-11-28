@@ -13,6 +13,7 @@ from bot.db.models import (
     ConfigTypeTestInbound,
     Customer,
     DiscountCode,
+    DiscountType,
     DiscountUsage,
     IranServer,
     Package,
@@ -694,6 +695,16 @@ class DiscountRepository:
         await self.session.flush()
         return dc
 
+    async def update(self, discount_id: int, **kwargs) -> DiscountCode | None:
+        dc = await self.get_by_id(discount_id)
+        if not dc:
+            return None
+        for k, v in kwargs.items():
+            if hasattr(dc, k):
+                setattr(dc, k, v)
+        await self.session.flush()
+        return dc
+
     async def toggle_active(self, discount_id: int) -> bool | None:
         dc = await self.get_by_id(discount_id)
         if not dc:
@@ -760,6 +771,35 @@ class DiscountRepository:
         stmt = select(DiscountCode).order_by(DiscountCode.created_at.desc()).limit(limit)
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
+
+    async def list_filtered(self, filter_mode: str = "all", limit: int = 100) -> list[DiscountCode]:
+        stmt = select(DiscountCode)
+        if filter_mode == "active":
+            stmt = stmt.where(
+                DiscountCode.is_active.is_(True),
+                DiscountCode.used_count < DiscountCode.max_uses,
+            )
+        elif filter_mode == "personal":
+            stmt = stmt.where(DiscountCode.owner_tg_id.is_not(None))
+        elif filter_mode == "free":
+            stmt = stmt.where(DiscountCode.discount_type == DiscountType.FREE_CONFIG.value)
+        stmt = stmt.order_by(DiscountCode.created_at.desc()).limit(limit)
+        res = await self.session.execute(stmt)
+        items = list(res.scalars().all())
+        if filter_mode == "active":
+            now = utc_now()
+            out: list[DiscountCode] = []
+            for dc in items:
+                vu = (
+                    dc.valid_until.replace(tzinfo=timezone.utc)
+                    if dc.valid_until and dc.valid_until.tzinfo is None
+                    else dc.valid_until
+                )
+                if vu and now > vu:
+                    continue
+                out.append(dc)
+            return out
+        return items
 
     async def has_customer_used_code(self, discount_code_id: int, customer_tg_id: int) -> bool:
         stmt = select(func.count(DiscountUsage.id)).where(
@@ -901,6 +941,16 @@ class CampaignRepository:
         stmt = stmt.order_by(RewardCampaign.created_at.desc())
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
+
+    async def update(self, campaign_id: int, **kwargs) -> RewardCampaign | None:
+        camp = await self.get_by_id(campaign_id)
+        if not camp:
+            return None
+        for k, v in kwargs.items():
+            if hasattr(camp, k):
+                setattr(camp, k, v)
+        await self.session.flush()
+        return camp
 
     async def toggle_active(self, campaign_id: int) -> bool | None:
         camp = await self.get_by_id(campaign_id)
