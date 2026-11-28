@@ -319,7 +319,12 @@ async def _fulfill_direct_order_after_approval(
         chat_id=receipt.customer_tg_id,
         photo=BufferedInputFile(qr_bytes, filename="subscription_qr.png"),
         caption=tr(cust_lang, "SCAN_QR_CAPTION"),
+    )
+    await bot.send_message(
+        chat_id=receipt.customer_tg_id,
+        text=tr(cust_lang, "CUSTOMER_MENU_TITLE"),
         reply_markup=customer_menu_keyboard(False, lang=cust_lang),
+        parse_mode="HTML",
     )
 
 

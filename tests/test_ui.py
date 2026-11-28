@@ -369,3 +369,25 @@ async def test_i18n_en_fa_de_switching_and_middleware_and_formatters(tmp_path):
     mock_cb.answer.assert_called_once_with(tr("de", "ACCESS_DENIED"), show_alert=True)
 
     await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_safe_edit_message_falls_back_to_answer_on_photo_message():
+    from aiogram.types import CallbackQuery
+
+    from bot.handlers.middlewares import safe_edit_message
+
+    photo_msg = MagicMock(spec=Message)
+    photo_msg.text = None
+    photo_msg.photo = [MagicMock()]
+    photo_msg.answer = AsyncMock()
+    photo_msg.edit_text = AsyncMock()
+
+    cb = MagicMock(spec=CallbackQuery)
+    cb.message = photo_msg
+
+    await safe_edit_message(cb, text="<b>Menu</b>")
+    photo_msg.edit_text.assert_not_awaited()
+    photo_msg.answer.assert_awaited_once_with(
+        text="<b>Menu</b>", reply_markup=None, parse_mode="HTML"
+    )

@@ -226,6 +226,18 @@ async def safe_edit_message(
     if not target_msg or not isinstance(target_msg, Message):
         return
 
+    if getattr(target_msg, "text", None) is None and (
+        getattr(target_msg, "photo", None)
+        or getattr(target_msg, "document", None)
+        or getattr(target_msg, "video", None)
+    ):
+        await target_msg.answer(
+            text=text,
+            reply_markup=reply_markup,
+            parse_mode=parse_mode,
+        )
+        return
+
     try:
         await target_msg.edit_text(
             text=text,
@@ -233,7 +245,14 @@ async def safe_edit_message(
             parse_mode=parse_mode,
         )
     except TelegramBadRequest as e:
-        if "message is not modified" in str(e).lower():
+        err_l = str(e).lower()
+        if "message is not modified" in err_l:
             pass
+        elif "there is no text in the message to edit" in err_l or "can't be edited" in err_l:
+            await target_msg.answer(
+                text=text,
+                reply_markup=reply_markup,
+                parse_mode=parse_mode,
+            )
         else:
             raise

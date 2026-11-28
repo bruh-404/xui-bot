@@ -86,7 +86,11 @@ async def _deliver_configs_bundle(
     await message.answer_photo(
         photo=BufferedInputFile(qr_bytes, filename="subscription_qr.png"),
         caption=tr(lang, "SCAN_QR_CAPTION"),
+    )
+    await message.answer(
+        text=tr(lang, "CUSTOMER_MENU_TITLE"),
         reply_markup=customer_menu_keyboard(is_super_admin=is_super_admin, lang=lang),
+        parse_mode="HTML",
     )
 
 
