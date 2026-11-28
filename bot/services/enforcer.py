@@ -144,9 +144,16 @@ class EnforcerService:
                                 except Exception as err:
                                     logger.warning("Failed alerting super admin: %s", err)
 
-                    total_used = 0
+                    grouped_clients: dict[str, tuple[str, list[int]]] = {}
                     for c in user.clients:
-                        st = stat_by_email.get(c.email)
+                        if c.email not in grouped_clients:
+                            grouped_clients[c.email] = (c.client_uuid, [c.inbound_id])
+                        elif c.inbound_id not in grouped_clients[c.email][1]:
+                            grouped_clients[c.email][1].append(c.inbound_id)
+
+                    total_used = 0
+                    for email in grouped_clients:
+                        st = stat_by_email.get(email)
                         if st:
                             total_used += st.up + st.down
 
@@ -172,19 +179,21 @@ class EnforcerService:
                         )
 
                         needs_disable = any(
-                            stat_by_email.get(c.email) is None or stat_by_email[c.email].enable
-                            for c in user.clients
+                            stat_by_email.get(email) is None or stat_by_email[email].enable
+                            for email in grouped_clients
                         ) or user.status not in (
                             UserStatus.DEPLETED.value,
                             UserStatus.EXPIRED.value,
                         )
 
                         if needs_disable:
-                            for c in user.clients:
+                            for email, uid, ib_ids in (
+                                (em, u, ibs) for em, (u, ibs) in grouped_clients.items()
+                            ):
                                 try:
                                     c_data = ClientData(
-                                        id=c.client_uuid,
-                                        email=c.email,
+                                        id=uid,
+                                        email=email,
                                         totalGB=user.total_bytes,
                                         expiryTime=int(user_exp.timestamp() * 1000),
                                         enable=False,
@@ -193,12 +202,10 @@ class EnforcerService:
                                         limitHwid=user.limit_hwid,
                                         tgId=user.customer_tg_id or 0,
                                     )
-                                    await adapter.update_client(
-                                        c.email, c_data, inbound_ids=[c.inbound_id]
-                                    )
+                                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
                                 except Exception as e:
                                     logger.warning(
-                                        "Enforcer failed to disable client %s: %s", c.email, e
+                                        "Enforcer failed to disable client %s: %s", email, e
                                     )
 
                             marker = (
@@ -217,11 +224,13 @@ class EnforcerService:
 
                     else:
                         if user.status in (UserStatus.DEPLETED.value, UserStatus.EXPIRED.value):
-                            for c in user.clients:
+                            for email, uid, ib_ids in (
+                                (em, u, ibs) for em, (u, ibs) in grouped_clients.items()
+                            ):
                                 try:
                                     c_data = ClientData(
-                                        id=c.client_uuid,
-                                        email=c.email,
+                                        id=uid,
+                                        email=email,
                                         totalGB=user.total_bytes,
                                         expiryTime=int(user_exp.timestamp() * 1000),
                                         enable=True,
@@ -230,12 +239,10 @@ class EnforcerService:
                                         limitHwid=user.limit_hwid,
                                         tgId=user.customer_tg_id or 0,
                                     )
-                                    await adapter.update_client(
-                                        c.email, c_data, inbound_ids=[c.inbound_id]
-                                    )
+                                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
                                 except Exception as e:
                                     logger.warning(
-                                        "Enforcer failed to re-enable client %s: %s", c.email, e
+                                        "Enforcer failed to re-enable client %s: %s", email, e
                                     )
 
                             await user_repo.update_status(
@@ -352,17 +359,17 @@ class EnforcerService:
                         continue
 
                     final_used = user.last_known_used_bytes
-                    for c in user.clients:
+                    for email in dict.fromkeys(c.email for c in user.clients):
                         try:
-                            tr = await adapter.get_client_traffic(c.email)
+                            tr = await adapter.get_client_traffic(email)
                             if (tr.up + tr.down) > final_used:
                                 final_used = tr.up + tr.down
                         except Exception:
                             pass
                         try:
-                            await adapter.delete_client(c.email, keep_traffic=False)
+                            await adapter.delete_client(email, keep_traffic=False)
                         except Exception as err:
-                            logger.warning("Auto-cleanup delete failed for %s: %s", c.email, err)
+                            logger.warning("Auto-cleanup delete failed for %s: %s", email, err)
 
                     await user_repo.soft_delete_user(user.id, final_used_bytes=final_used)
                     await audit_repo.log(

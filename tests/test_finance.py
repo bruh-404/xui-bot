@@ -98,9 +98,7 @@ async def test_monthly_finance_profit_and_excel_and_2day_reminder(finance_env):
             port=443,
             protocol="vless",
             client_stats=[
-                ClientStat(
-                    inbound_id=1, email=f"{u_tun.name}-1", up=10 * 1024**3, down=10 * 1024**3
-                )
+                ClientStat(inbound_id=1, email=u_tun.name, up=10 * 1024**3, down=10 * 1024**3)
             ],
         ),
         Inbound(
@@ -108,9 +106,7 @@ async def test_monthly_finance_profit_and_excel_and_2day_reminder(finance_env):
             port=8443,
             protocol="vmess",
             client_stats=[
-                ClientStat(
-                    inbound_id=2, email=f"{u_intl.name}-2", up=20 * 1024**3, down=20 * 1024**3
-                )
+                ClientStat(inbound_id=2, email=u_intl.name, up=20 * 1024**3, down=20 * 1024**3)
             ],
         ),
     ]

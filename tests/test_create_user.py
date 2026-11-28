@@ -86,7 +86,8 @@ async def test_create_user_tunnel_success(setup_environment):
     assert "https://sub.myvpn.com/" in sub_url
     assert len(configs) == 2
 
-    assert mock_adapter.add_client.call_count == 2
+    assert mock_adapter.add_client.call_count == 1
+    assert mock_adapter.add_client.call_args.args[0] == [1, 2]
 
     async with db_manager.session() as session:
         billing_repo = BillingRepository(session)
@@ -149,16 +150,7 @@ async def test_create_user_rollback_on_partial_failure(setup_environment):
     db_manager: DatabaseManager = env["db_manager"]
     mock_adapter = env["mock_adapter"]
 
-    call_count = 0
-
-    async def side_effect_add(inbound_ids, client):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 2:
-            raise RuntimeError("Inbound 2 connection timed out")
-        return True
-
-    mock_adapter.add_client.side_effect = side_effect_add
+    mock_adapter.add_client.side_effect = RuntimeError("Inbound 2 connection timed out")
     mock_adapter.delete_client.return_value = True
 
     with pytest.raises(RuntimeError, match="Inbound 2 connection timed out"):
@@ -169,8 +161,6 @@ async def test_create_user_rollback_on_partial_failure(setup_environment):
             duration_days=30,
             owner_admin_id=999999999,
         )
-
-    mock_adapter.delete_client.assert_called_once_with("Rollback_User-1", keep_traffic=False)
 
     async with db_manager.session() as session:
         user_repo = UserRepository(session)

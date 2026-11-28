@@ -77,6 +77,17 @@ class UserService:
 
         return f"{scheme}://{host}{port_part}{sub_path}{sub_id}"
 
+    @staticmethod
+    def _group_clients_by_email(clients) -> list[tuple[str, str, list[int]]]:
+        grouped: dict[str, tuple[str, list[int]]] = {}
+        for c in clients:
+            if c.email not in grouped:
+                grouped[c.email] = (c.client_uuid, [c.inbound_id])
+            else:
+                if c.inbound_id not in grouped[c.email][1]:
+                    grouped[c.email][1].append(c.inbound_id)
+        return [(em, uid, ibs) for em, (uid, ibs) in grouped.items()]
+
     async def provision_clients_on_panel(
         self,
         adapter: BasePanelAdapter,
@@ -93,27 +104,27 @@ class UserService:
 
         client_uuid = str(uuid.uuid4())
         sub_id = secrets.token_hex(8)
+        email = name
         created_emails: list[str] = []
         client_instances: list[dict] = []
 
         try:
+            client_data = ClientData(
+                id=client_uuid,
+                email=email,
+                totalGB=total_bytes,
+                expiryTime=expiry_time_ms,
+                enable=True,
+                subId=sub_id,
+                limitIp=limit_ip,
+                limitHwid=limit_hwid,
+                tgId=tg_id,
+            )
+            ok = await adapter.add_client(list(valid_inbound_ids), client_data)
+            if not ok:
+                raise RuntimeError(f"Panel refused client creation on inbounds {valid_inbound_ids}")
+            created_emails.append(email)
             for ib_id in valid_inbound_ids:
-                email = f"{name}-{ib_id}"
-                client_data = ClientData(
-                    id=client_uuid,
-                    email=email,
-                    totalGB=total_bytes,
-                    expiryTime=expiry_time_ms,
-                    enable=True,
-                    subId=sub_id,
-                    limitIp=limit_ip,
-                    limitHwid=limit_hwid,
-                    tgId=tg_id,
-                )
-                ok = await adapter.add_client([ib_id], client_data)
-                if not ok:
-                    raise RuntimeError(f"Panel refused client creation on inbound {ib_id}")
-                created_emails.append(email)
                 client_instances.append(
                     {"inbound_id": ib_id, "email": email, "client_uuid": client_uuid}
                 )
@@ -135,7 +146,7 @@ class UserService:
 
     async def rollback_created_emails(self, adapter: BasePanelAdapter, emails: list[str]) -> None:
 
-        for em in emails:
+        for em in dict.fromkeys(emails):
             try:
                 await adapter.delete_client(em, keep_traffic=False)
             except Exception as rb_err:
@@ -294,12 +305,12 @@ class UserService:
                 creator_name = "فروشگاه"
 
             total_used_bytes = 0
-            for client in user.clients:
+            for email, _, _ in self._group_clients_by_email(user.clients):
                 try:
-                    traffic = await adapter.get_client_traffic(client.email)
+                    traffic = await adapter.get_client_traffic(email)
                     total_used_bytes += traffic.up + traffic.down
                 except Exception as e:
-                    logger.debug("Failed getting live traffic for %s: %s", client.email, e)
+                    logger.debug("Failed getting live traffic for %s: %s", email, e)
 
             now = utc_now()
             user_exp = (
@@ -366,18 +377,19 @@ class UserService:
                     raise PermissionError("access_denied")
 
                 final_used = 0
-                for c in user.clients:
+                unique_clients = self._group_clients_by_email(user.clients)
+                for email, _, _ in unique_clients:
                     try:
-                        tr = await adapter.get_client_traffic(c.email)
+                        tr = await adapter.get_client_traffic(email)
                         final_used += tr.up + tr.down
                     except Exception:
                         pass
 
-                for c in user.clients:
+                for email, _, _ in unique_clients:
                     try:
-                        await adapter.delete_client(c.email, keep_traffic=False)
+                        await adapter.delete_client(email, keep_traffic=False)
                     except Exception as e:
-                        logger.warning("Error deleting client %s on panel: %s", c.email, e)
+                        logger.warning("Error deleting client %s on panel: %s", email, e)
 
                 await user_repo.soft_delete_user(user_id, final_used_bytes=final_used)
 
@@ -450,10 +462,10 @@ class UserService:
                 if not is_super_admin and user.owner_admin_id != admin_id:
                     raise PermissionError("access_denied")
 
-                for c in user.clients:
-                    await adapter.reset_client_traffic(c.email)
-                    c_data = self._client_data_for(user, c.client_uuid, c.email, enable=True)
-                    await adapter.update_client(c.email, c_data)
+                for email, uid, ib_ids in self._group_clients_by_email(user.clients):
+                    await adapter.reset_client_traffic(email)
+                    c_data = self._client_data_for(user, uid, email, enable=True)
+                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
 
                 await user_repo.increment_reset_count(user_id)
                 await user_repo.update_tracking_fields(user_id, low_vol_notified=False)
@@ -505,11 +517,11 @@ class UserService:
                 new_expiry = utc_now() + timedelta(days=user.duration_days)
                 expiry_ms = int(new_expiry.timestamp() * 1000)
 
-                for c in user.clients:
+                for email, uid, ib_ids in self._group_clients_by_email(user.clients):
                     c_data = self._client_data_for(
-                        user, c.client_uuid, c.email, expiry_ms=expiry_ms, enable=True
+                        user, uid, email, expiry_ms=expiry_ms, enable=True
                     )
-                    await adapter.update_client(c.email, c_data)
+                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
 
                 await user_repo.update_time(user_id, user.duration_days, new_expiry)
                 await user_repo.update_status(
@@ -562,11 +574,11 @@ class UserService:
                 old_bytes = user.total_bytes
                 new_bytes = gb_to_bytes(new_volume_gb) if new_volume_gb > 0 else 0
 
-                for c in user.clients:
+                for email, uid, ib_ids in self._group_clients_by_email(user.clients):
                     c_data = self._client_data_for(
-                        user, c.client_uuid, c.email, total_bytes=new_bytes, enable=True
+                        user, uid, email, total_bytes=new_bytes, enable=True
                     )
-                    await adapter.update_client(c.email, c_data)
+                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
 
                 await user_repo.update_volume(user_id, new_bytes)
                 if user.status in (UserStatus.DEPLETED.value, UserStatus.DISABLED.value):
@@ -652,11 +664,11 @@ class UserService:
                 new_expiry = utc_now() + timedelta(days=new_duration_days)
                 expiry_ms = int(new_expiry.timestamp() * 1000)
 
-                for c in user.clients:
+                for email, uid, ib_ids in self._group_clients_by_email(user.clients):
                     c_data = self._client_data_for(
-                        user, c.client_uuid, c.email, expiry_ms=expiry_ms, enable=True
+                        user, uid, email, expiry_ms=expiry_ms, enable=True
                     )
-                    await adapter.update_client(c.email, c_data)
+                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
 
                 await user_repo.update_time(user_id, new_duration_days, new_expiry)
                 if user.status in (UserStatus.EXPIRED.value, UserStatus.DISABLED.value):
@@ -720,11 +732,11 @@ class UserService:
                 new_duration = user.duration_days + extra_days
                 expiry_ms = int(new_expiry.timestamp() * 1000)
 
-                for c in user.clients:
+                for email, uid, ib_ids in self._group_clients_by_email(user.clients):
                     c_data = self._client_data_for(
-                        user, c.client_uuid, c.email, expiry_ms=expiry_ms, enable=True
+                        user, uid, email, expiry_ms=expiry_ms, enable=True
                     )
-                    await adapter.update_client(c.email, c_data)
+                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
 
                 await user_repo.update_time(user_id, new_duration, new_expiry)
                 if user.status in (UserStatus.EXPIRED.value, UserStatus.DISABLED.value):
@@ -774,9 +786,9 @@ class UserService:
                 if not is_super_admin and user.owner_admin_id != admin_id:
                     raise PermissionError("access_denied")
 
-                for c in user.clients:
-                    c_data = self._client_data_for(user, c.client_uuid, c.email, enable=enable)
-                    await adapter.update_client(c.email, c_data)
+                for email, uid, ib_ids in self._group_clients_by_email(user.clients):
+                    c_data = self._client_data_for(user, uid, email, enable=enable)
+                    await adapter.update_client(email, c_data, inbound_ids=ib_ids)
 
                 new_status = UserStatus.ACTIVE.value if enable else UserStatus.DISABLED.value
                 await user_repo.update_status(user_id, new_status)

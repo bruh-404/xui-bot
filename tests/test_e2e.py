@@ -211,7 +211,7 @@ async def test_complete_storefront_financial_and_automation_e2e(e2e_env):
             client_stats=[
                 ClientStat(
                     inbound_id=1,
-                    email=f"{sub_user.name}-1",
+                    email=sub_user.name,
                     up=15 * 1024**3,
                     down=10 * 1024**3,
                     enable=True,
@@ -223,17 +223,14 @@ async def test_complete_storefront_financial_and_automation_e2e(e2e_env):
             port=8443,
             protocol="vmess",
             client_stats=[
-                ClientStat(inbound_id=2, email=f"{sub_user.name}-2", up=0, down=0, enable=True),
-                ClientStat(inbound_id=2, email=f"{t_tun.name}-2", up=100, down=100, enable=True),
+                ClientStat(inbound_id=2, email=t_tun.name, up=100, down=100, enable=True),
             ],
         ),
         Inbound(
             id=3,
             port=443,
             protocol="trojan",
-            client_stats=[
-                ClientStat(inbound_id=3, email=f"{t_intl.name}-3", up=50, down=50, enable=True)
-            ],
+            client_stats=[ClientStat(inbound_id=3, email=t_intl.name, up=50, down=50, enable=True)],
         ),
     ]
 

@@ -314,7 +314,9 @@ class FinanceService:
             if u.status == UserStatus.DELETED.value:
                 used_bytes = max(u.final_used_bytes, u.last_known_used_bytes)
             else:
-                live_sum = sum(traffic_map.get(c.email, 0) for c in u.clients)
+                live_sum = sum(
+                    traffic_map.get(em, 0) for em in dict.fromkeys(c.email for c in u.clients)
+                )
                 used_bytes = max(live_sum, u.last_known_used_bytes)
 
             used_gb = used_bytes / BYTES_PER_GB

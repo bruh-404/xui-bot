@@ -91,7 +91,7 @@ async def test_enforcer_disables_depleted_user(enforcer_env):
             client_stats=[
                 ClientStat(
                     inbound_id=1,
-                    email=f"{user.name}-1",
+                    email=user.name,
                     up=used_bytes // 2,
                     down=used_bytes // 2,
                     enable=True,
@@ -106,7 +106,7 @@ async def test_enforcer_disables_depleted_user(enforcer_env):
 
     mock_adapter.update_client.assert_awaited()
     last_call = mock_adapter.update_client.await_args
-    assert last_call.args[0] == f"{user.name}-1"
+    assert last_call.args[0] == user.name
     assert last_call.args[1].enable is False
 
     async with db_manager.session() as session:

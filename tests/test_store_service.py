@@ -149,7 +149,8 @@ async def test_purchase_unlimited_package_and_my_packages(store_svc_env):
     assert bot_user.total_bytes == 0
     assert bot_user.limit_ip == 1
     assert len(bot_user.clients) == 2
-    assert mock_adapter.add_client.await_count == 2
+    assert mock_adapter.add_client.await_count == 1
+    assert mock_adapter.add_client.await_args.args[0] == [1, 2]
     assert "https://sub.test.io/" in sub_url
 
     async with db_manager.session() as session:
@@ -180,11 +181,10 @@ async def test_purchase_custom_gb_and_rollback_on_failure(store_svc_env):
     assert info["final_price"] == 150000
     assert user.total_bytes == 15 * 1024**3
 
-    mock_adapter.add_client.side_effect = [True, RuntimeError("Inbound 2 down")]
+    mock_adapter.add_client.side_effect = RuntimeError("Inbound 2 down")
     with pytest.raises(RuntimeError):
         await store_svc.purchase_custom_gb(2001, ct_tun_id, volume_gb=10)
 
-    mock_adapter.delete_client.assert_awaited()
     async with db_manager.session() as session:
         cust = await CustomerRepository(session).get_by_id(2001)
         assert cust.wallet_balance == 350000
