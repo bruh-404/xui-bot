@@ -1,0 +1,673 @@
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bot.db.models import (
+    BotSettings,
+    ConfigType,
+    ConfigTypeInbound,
+    ConfigTypeTestInbound,
+    Customer,
+    DiscountCode,
+    DiscountUsage,
+    IranServer,
+    Package,
+    PaymentReceipt,
+    ReceiptStatus,
+    TestClaim,
+    TestScope,
+    WalletTransaction,
+    utc_now,
+)
+
+
+class BotSettingsRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get(self) -> BotSettings:
+        stmt = select(BotSettings).where(BotSettings.id == 1)
+        res = await self.session.execute(stmt)
+        settings = res.scalar_one_or_none()
+        if not settings:
+            settings = BotSettings(id=1)
+            self.session.add(settings)
+            await self.session.flush()
+        return settings
+
+    async def update(self, **kwargs) -> BotSettings:
+        settings = await self.get()
+        for key, value in kwargs.items():
+            if hasattr(settings, key):
+                setattr(settings, key, value)
+        settings.updated_at = utc_now()
+        await self.session.flush()
+        return settings
+
+
+class CustomerRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get_by_id(self, telegram_id: int) -> Customer | None:
+        stmt = select(Customer).where(Customer.telegram_id == telegram_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def get_by_referral_code(self, code: str) -> Customer | None:
+        stmt = select(Customer).where(Customer.referral_code == code)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def upsert_on_start(
+        self,
+        telegram_id: int,
+        username: str | None,
+        full_name: str,
+        referred_by_id: int | None = None,
+    ) -> tuple[Customer, bool]:
+
+        existing = await self.get_by_id(telegram_id)
+        if existing:
+            existing.username = username
+            existing.full_name = full_name or existing.full_name
+            existing.last_seen_at = utc_now()
+            await self.session.flush()
+            return existing, False
+
+        valid_referrer = None
+        if referred_by_id and referred_by_id != telegram_id:
+            ref_user = await self.get_by_id(referred_by_id)
+            if ref_user:
+                valid_referrer = ref_user.telegram_id
+
+        customer = Customer(
+            telegram_id=telegram_id,
+            username=username,
+            full_name=full_name or str(telegram_id),
+            wallet_balance=0,
+            referral_code=f"ref_{telegram_id}",
+            referred_by_id=valid_referrer,
+        )
+        self.session.add(customer)
+        await self.session.flush()
+        return customer, True
+
+    async def count_referrals(self, referrer_id: int) -> int:
+        stmt = select(func.count(Customer.telegram_id)).where(
+            Customer.referred_by_id == referrer_id
+        )
+        res = await self.session.execute(stmt)
+        return int(res.scalar_one() or 0)
+
+    async def count_purchased_referrals(self, referrer_id: int) -> int:
+        stmt = select(func.count(Customer.telegram_id)).where(
+            Customer.referred_by_id == referrer_id,
+            Customer.has_purchased.is_(True),
+        )
+        res = await self.session.execute(stmt)
+        return int(res.scalar_one() or 0)
+
+    async def list_all_ids(self, include_blocked: bool = False) -> list[int]:
+        stmt = select(Customer.telegram_id)
+        if not include_blocked:
+            stmt = stmt.where(Customer.is_blocked.is_(False))
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def credit_wallet(self, telegram_id: int, amount: int) -> int:
+
+        stmt = (
+            update(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .values(wallet_balance=Customer.wallet_balance + amount)
+            .returning(Customer.wallet_balance)
+        )
+        res = await self.session.execute(stmt)
+        new_bal = res.scalar_one_or_none()
+        if new_bal is None:
+            raise ValueError("customer_not_found")
+        return int(new_bal)
+
+    async def debit_wallet_if_sufficient(self, telegram_id: int, amount: int) -> tuple[bool, int]:
+
+        if amount < 0:
+            raise ValueError("negative_debit_not_allowed")
+        if amount == 0:
+            cust = await self.get_by_id(telegram_id)
+            return (cust is not None), (cust.wallet_balance if cust else 0)
+
+        stmt = (
+            update(Customer)
+            .where(Customer.telegram_id == telegram_id, Customer.wallet_balance >= amount)
+            .values(wallet_balance=Customer.wallet_balance - amount)
+            .returning(Customer.wallet_balance)
+        )
+        res = await self.session.execute(stmt)
+        new_bal = res.scalar_one_or_none()
+        if new_bal is None:
+            cust = await self.get_by_id(telegram_id)
+            return False, (cust.wallet_balance if cust else 0)
+        return True, int(new_bal)
+
+
+class ConfigTypeRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self,
+        name: str,
+        slug: str,
+        *,
+        description: str | None = None,
+        allow_custom_gb: bool = True,
+        price_per_gb: int = 0,
+        cost_per_gb: int = 0,
+        auto_delete_days: int = 3,
+    ) -> ConfigType:
+        ct = ConfigType(
+            name=name,
+            slug=slug,
+            description=description,
+            allow_custom_gb=allow_custom_gb,
+            price_per_gb=price_per_gb,
+            cost_per_gb=cost_per_gb,
+            auto_delete_days=auto_delete_days,
+        )
+        self.session.add(ct)
+        await self.session.flush()
+        await self.session.refresh(ct, ["inbounds", "test_inbounds", "packages"])
+        return ct
+
+    async def get_by_id(self, config_type_id: int) -> ConfigType | None:
+        stmt = select(ConfigType).where(ConfigType.id == config_type_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def get_by_slug(self, slug: str) -> ConfigType | None:
+        stmt = select(ConfigType).where(ConfigType.slug == slug)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def list_all(self, active_only: bool = False) -> list[ConfigType]:
+        stmt = select(ConfigType)
+        if active_only:
+            stmt = stmt.where(ConfigType.is_active.is_(True))
+        stmt = stmt.order_by(ConfigType.sort_order.asc(), ConfigType.id.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def update(self, config_type_id: int, **kwargs) -> ConfigType | None:
+        ct = await self.get_by_id(config_type_id)
+        if not ct:
+            return None
+        for key, value in kwargs.items():
+            if hasattr(ct, key):
+                setattr(ct, key, value)
+        await self.session.flush()
+        return ct
+
+    async def delete(self, config_type_id: int) -> bool:
+        ct = await self.get_by_id(config_type_id)
+        if not ct:
+            return False
+        await self.session.delete(ct)
+        await self.session.flush()
+        return True
+
+    async def toggle_inbound(self, config_type_id: int, inbound_id: int) -> bool:
+
+        ct = await self.get_by_id(config_type_id)
+        if not ct:
+            return False
+
+        existing = next((i for i in ct.inbounds if i.inbound_id == inbound_id), None)
+        if existing:
+            await self.session.delete(existing)
+
+            test_link = next((t for t in ct.test_inbounds if t.inbound_id == inbound_id), None)
+            if test_link:
+                await self.session.delete(test_link)
+            added = False
+        else:
+            self.session.add(
+                ConfigTypeInbound(config_type_id=config_type_id, inbound_id=inbound_id)
+            )
+            added = True
+
+        await self.session.flush()
+        await self.session.refresh(ct, ["inbounds", "test_inbounds"])
+        return added
+
+    async def toggle_test_inbound(self, config_type_id: int, inbound_id: int) -> tuple[bool, str]:
+
+        ct = await self.get_by_id(config_type_id)
+        if not ct:
+            return False, "not_found"
+
+        parent_ids = {i.inbound_id for i in ct.inbounds}
+        if inbound_id not in parent_ids:
+            return False, "not_in_parent_inbounds"
+
+        existing = next((t for t in ct.test_inbounds if t.inbound_id == inbound_id), None)
+        if existing:
+            await self.session.delete(existing)
+            added = False
+        else:
+            self.session.add(
+                ConfigTypeTestInbound(config_type_id=config_type_id, inbound_id=inbound_id)
+            )
+            added = True
+
+        await self.session.flush()
+        await self.session.refresh(ct, ["test_inbounds"])
+        return added, "ok"
+
+    def get_effective_inbound_ids(self, ct: ConfigType) -> list[int]:
+        return [i.inbound_id for i in ct.inbounds]
+
+    def get_effective_test_inbound_ids(self, ct: ConfigType) -> list[int]:
+
+        parent_ids = [i.inbound_id for i in ct.inbounds]
+        test_ids = [t.inbound_id for t in ct.test_inbounds if t.inbound_id in parent_ids]
+        return test_ids if test_ids else parent_ids
+
+
+class PackageRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self,
+        config_type_id: int,
+        name: str,
+        volume_gb: float,
+        duration_days: int,
+        limit_ip: int,
+        price_toman: int,
+        limit_hwid: int = 0,
+        inbound_ids_override: str | None = None,
+    ) -> Package:
+        pkg = Package(
+            config_type_id=config_type_id,
+            name=name,
+            volume_gb=volume_gb,
+            duration_days=duration_days,
+            limit_ip=limit_ip,
+            limit_hwid=limit_hwid,
+            price_toman=price_toman,
+            inbound_ids_override=inbound_ids_override,
+        )
+        self.session.add(pkg)
+        await self.session.flush()
+        return pkg
+
+    async def get_by_id(self, package_id: int) -> Package | None:
+        stmt = select(Package).where(Package.id == package_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def list_for_config_type(
+        self, config_type_id: int, active_only: bool = True
+    ) -> list[Package]:
+        stmt = select(Package).where(Package.config_type_id == config_type_id)
+        if active_only:
+            stmt = stmt.where(Package.is_active.is_(True))
+        stmt = stmt.order_by(Package.sort_order.asc(), Package.price_toman.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def toggle_active(self, package_id: int) -> bool | None:
+        pkg = await self.get_by_id(package_id)
+        if not pkg:
+            return None
+        pkg.is_active = not pkg.is_active
+        await self.session.flush()
+        return pkg.is_active
+
+    async def delete(self, package_id: int) -> bool:
+        pkg = await self.get_by_id(package_id)
+        if not pkg:
+            return False
+        await self.session.delete(pkg)
+        await self.session.flush()
+        return True
+
+
+class TestClaimRepository:
+    __test__ = False
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def check_eligibility(
+        self,
+        customer_tg_id: int,
+        config_type_id: int,
+        scope: str,
+        cooldown_days: int,
+    ) -> tuple[bool, datetime | None]:
+
+        stmt = select(TestClaim).where(TestClaim.customer_tg_id == customer_tg_id)
+        if scope == TestScope.PER_TYPE.value:
+            stmt = stmt.where(TestClaim.config_type_id == config_type_id)
+        stmt = stmt.order_by(TestClaim.claimed_at.desc()).limit(1)
+
+        res = await self.session.execute(stmt)
+        last_claim = res.scalar_one_or_none()
+        if not last_claim:
+            return True, None
+
+        if cooldown_days <= 0:
+            return False, None
+
+        claimed_at = (
+            last_claim.claimed_at.replace(tzinfo=timezone.utc)
+            if last_claim.claimed_at.tzinfo is None
+            else last_claim.claimed_at
+        )
+        next_at = claimed_at + timedelta(days=cooldown_days)
+        now = utc_now()
+        if now >= next_at:
+            return True, None
+        return False, next_at
+
+    async def record_claim(
+        self,
+        customer_tg_id: int,
+        config_type_id: int,
+        bot_user_id: int | None,
+    ) -> TestClaim:
+        claim = TestClaim(
+            customer_tg_id=customer_tg_id,
+            config_type_id=config_type_id,
+            bot_user_id=bot_user_id,
+        )
+        self.session.add(claim)
+        await self.session.flush()
+        return claim
+
+
+class ReceiptRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self,
+        customer_tg_id: int,
+        amount_toman: int,
+        receipt_type: str,
+        receipt_file_id: str | None = None,
+        receipt_text: str | None = None,
+    ) -> PaymentReceipt:
+        receipt = PaymentReceipt(
+            customer_tg_id=customer_tg_id,
+            amount_toman=amount_toman,
+            receipt_type=receipt_type,
+            receipt_file_id=receipt_file_id,
+            receipt_text=receipt_text,
+            status=ReceiptStatus.PENDING.value,
+        )
+        self.session.add(receipt)
+        await self.session.flush()
+        return receipt
+
+    async def get_by_id(self, receipt_id: int) -> PaymentReceipt | None:
+        stmt = select(PaymentReceipt).where(PaymentReceipt.id == receipt_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def set_channel_message(self, receipt_id: int, channel_id: int, message_id: int) -> None:
+        stmt = (
+            update(PaymentReceipt)
+            .where(PaymentReceipt.id == receipt_id)
+            .values(channel_id=channel_id, channel_message_id=message_id)
+        )
+        await self.session.execute(stmt)
+
+    async def resolve_if_pending(
+        self,
+        receipt_id: int,
+        new_status: str,
+        reviewed_by: int,
+        reject_reason: str | None = None,
+    ) -> PaymentReceipt | None:
+
+        stmt = (
+            update(PaymentReceipt)
+            .where(
+                PaymentReceipt.id == receipt_id,
+                PaymentReceipt.status == ReceiptStatus.PENDING.value,
+            )
+            .values(
+                status=new_status,
+                reviewed_by=reviewed_by,
+                reviewed_at=utc_now(),
+                reject_reason=reject_reason,
+            )
+        )
+        res = await self.session.execute(stmt)
+        if res.rowcount == 0:
+            return None
+        return await self.get_by_id(receipt_id)
+
+
+class WalletRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def add_transaction(
+        self,
+        customer_tg_id: int,
+        tx_type: str,
+        amount_toman: int,
+        *,
+        gross_amount_toman: int = 0,
+        discount_toman: int = 0,
+        discount_code_id: int | None = None,
+        receipt_id: int | None = None,
+        bot_user_id: int | None = None,
+        config_type_id: int | None = None,
+        description: str | None = None,
+    ) -> WalletTransaction:
+        tx = WalletTransaction(
+            customer_tg_id=customer_tg_id,
+            tx_type=tx_type,
+            amount_toman=amount_toman,
+            gross_amount_toman=gross_amount_toman,
+            discount_toman=discount_toman,
+            discount_code_id=discount_code_id,
+            receipt_id=receipt_id,
+            bot_user_id=bot_user_id,
+            config_type_id=config_type_id,
+            description=description,
+        )
+        self.session.add(tx)
+        await self.session.flush()
+        return tx
+
+    async def list_transactions(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        tx_types: list[str] | None = None,
+    ) -> list[WalletTransaction]:
+        stmt = select(WalletTransaction)
+        if start_dt is not None:
+            stmt = stmt.where(WalletTransaction.created_at >= start_dt)
+        if end_dt is not None:
+            stmt = stmt.where(WalletTransaction.created_at <= end_dt)
+        if tx_types:
+            stmt = stmt.where(WalletTransaction.tx_type.in_(tx_types))
+        stmt = stmt.order_by(WalletTransaction.created_at.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+
+class DiscountRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self,
+        code: str,
+        discount_type: str,
+        value: int,
+        *,
+        max_discount_toman: int | None = None,
+        min_purchase_toman: int = 0,
+        valid_from: datetime | None = None,
+        valid_until: datetime | None = None,
+        max_uses: int = 1,
+        owner_tg_id: int | None = None,
+        is_first_purchase_only: bool = False,
+        is_referral_reward: bool = False,
+    ) -> DiscountCode:
+        dc = DiscountCode(
+            code=code.strip().upper(),
+            discount_type=discount_type,
+            value=value,
+            max_discount_toman=max_discount_toman,
+            min_purchase_toman=min_purchase_toman,
+            valid_from=valid_from,
+            valid_until=valid_until,
+            max_uses=max_uses,
+            owner_tg_id=owner_tg_id,
+            is_first_purchase_only=is_first_purchase_only,
+            is_referral_reward=is_referral_reward,
+        )
+        self.session.add(dc)
+        await self.session.flush()
+        return dc
+
+    async def get_by_code(self, code: str) -> DiscountCode | None:
+        stmt = select(DiscountCode).where(DiscountCode.code == code.strip().upper())
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def get_by_id(self, discount_id: int) -> DiscountCode | None:
+        stmt = select(DiscountCode).where(DiscountCode.id == discount_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def list_active_public_and_user_codes(
+        self, customer_tg_id: int | None = None
+    ) -> list[DiscountCode]:
+
+        now = utc_now()
+        stmt = select(DiscountCode).where(
+            DiscountCode.is_active.is_(True),
+            DiscountCode.used_count < DiscountCode.max_uses,
+        )
+        if customer_tg_id is not None:
+            stmt = stmt.where(
+                (DiscountCode.owner_tg_id.is_(None)) | (DiscountCode.owner_tg_id == customer_tg_id)
+            )
+        else:
+            stmt = stmt.where(DiscountCode.owner_tg_id.is_(None))
+
+        res = await self.session.execute(stmt.order_by(DiscountCode.created_at.desc()))
+        codes = []
+        for dc in res.scalars().all():
+            vf = (
+                dc.valid_from.replace(tzinfo=timezone.utc)
+                if dc.valid_from and dc.valid_from.tzinfo is None
+                else dc.valid_from
+            )
+            vu = (
+                dc.valid_until.replace(tzinfo=timezone.utc)
+                if dc.valid_until and dc.valid_until.tzinfo is None
+                else dc.valid_until
+            )
+            if vf and now < vf:
+                continue
+            if vu and now > vu:
+                continue
+            codes.append(dc)
+        return codes
+
+    async def list_all(self, limit: int = 30) -> list[DiscountCode]:
+        stmt = select(DiscountCode).order_by(DiscountCode.created_at.desc()).limit(limit)
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def has_customer_used_code(self, discount_code_id: int, customer_tg_id: int) -> bool:
+        stmt = select(func.count(DiscountUsage.id)).where(
+            DiscountUsage.discount_code_id == discount_code_id,
+            DiscountUsage.customer_tg_id == customer_tg_id,
+        )
+        res = await self.session.execute(stmt)
+        return int(res.scalar_one() or 0) > 0
+
+    async def record_usage(
+        self, discount_code_id: int, customer_tg_id: int, discount_amount_toman: int
+    ) -> None:
+        stmt = (
+            update(DiscountCode)
+            .where(DiscountCode.id == discount_code_id)
+            .values(used_count=DiscountCode.used_count + 1)
+        )
+        await self.session.execute(stmt)
+        self.session.add(
+            DiscountUsage(
+                discount_code_id=discount_code_id,
+                customer_tg_id=customer_tg_id,
+                discount_amount_toman=discount_amount_toman,
+            )
+        )
+        await self.session.flush()
+
+
+class IranServerRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def add_server(
+        self,
+        name: str,
+        monthly_price_toman: int,
+        purchase_date: datetime,
+        next_renewal_date: datetime | None = None,
+    ) -> IranServer:
+        if next_renewal_date is None:
+            next_renewal_date = purchase_date + timedelta(days=30)
+        srv = IranServer(
+            name=name,
+            monthly_price_toman=monthly_price_toman,
+            purchase_date=purchase_date,
+            next_renewal_date=next_renewal_date,
+        )
+        self.session.add(srv)
+        await self.session.flush()
+        return srv
+
+    async def list_active(self) -> list[IranServer]:
+        stmt = (
+            select(IranServer)
+            .where(IranServer.is_active.is_(True))
+            .order_by(IranServer.next_renewal_date.asc())
+        )
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def delete_server(self, server_id: int) -> bool:
+        stmt = select(IranServer).where(IranServer.id == server_id)
+        res = await self.session.execute(stmt)
+        srv = res.scalar_one_or_none()
+        if not srv:
+            return False
+        await self.session.delete(srv)
+        await self.session.flush()
+        return True
+
+    async def mark_reminded_and_advance(self, server_id: int) -> None:
+        stmt = select(IranServer).where(IranServer.id == server_id)
+        res = await self.session.execute(stmt)
+        srv = res.scalar_one_or_none()
+        if not srv:
+            return
+        srv.last_reminded_for_date = srv.next_renewal_date
+        srv.next_renewal_date = srv.next_renewal_date + timedelta(days=30)
+        await self.session.flush()

@@ -1,0 +1,185 @@
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from aiogram.types import Message
+
+from bot.db.models import AdminRole, BotUser, UserStatus
+from bot.handlers.middlewares import AuthMiddleware
+from bot.ui import texts_fa
+from bot.ui.formatters import (
+    bytes_to_gb_float,
+    format_bytes,
+    format_jalali_date,
+    format_progress_bar,
+    format_remaining_time,
+    gb_to_bytes,
+    split_long_message,
+    to_persian_digits,
+)
+from bot.ui.keyboards import (
+    admin_panel_keyboard,
+    back_home_keyboard,
+    choose_section_keyboard,
+    confirm_keyboard,
+    customer_menu_keyboard,
+    main_menu_keyboard,
+    quick_duration_keyboard,
+    quick_volume_keyboard,
+    store_admin_dashboard_keyboard,
+    user_card_keyboard,
+    users_list_keyboard,
+)
+
+
+def test_persian_digits():
+    assert to_persian_digits("12345") == "۱۲۳۴۵"
+    assert to_persian_digits(42) == "۴۲"
+
+
+def test_format_bytes():
+
+    ten_gb = 10 * (1024**3)
+    formatted = format_bytes(ten_gb, use_persian_digits=False)
+    assert formatted == "10.00 GB"
+
+    two_and_half_gb = int(2.5 * (1024**3))
+    assert format_bytes(two_and_half_gb, use_persian_digits=False) == "2.50 GB"
+
+    assert format_bytes(0, use_persian_digits=False) == "0.00 GB"
+
+
+def test_gb_conversions():
+    ten_gb_bytes = gb_to_bytes(10.0)
+    assert ten_gb_bytes == 10 * 1024 * 1024 * 1024
+    assert bytes_to_gb_float(ten_gb_bytes) == 10.0
+
+
+def test_format_remaining_time():
+    now = datetime.now(timezone.utc)
+
+    future = now + timedelta(days=10, hours=5)
+    rem = format_remaining_time(future)
+    assert "روز" in rem and "ساعت" in rem
+
+    past = now - timedelta(days=1)
+    assert format_remaining_time(past) == "منقضی شده"
+
+
+def test_format_jalali_date():
+
+    dt = datetime(2026, 10, 28, 12, 0, tzinfo=timezone.utc)
+    jalali_str = format_jalali_date(dt)
+    assert jalali_str is not None
+
+    assert "۱۴۰۵" in jalali_str
+
+
+def test_format_progress_bar():
+
+    bar_0 = format_progress_bar(0, 100)
+    assert bar_0.startswith("░░░░░░░░░░")
+
+    bar_50 = format_progress_bar(50, 100)
+    assert bar_50.startswith("▓▓▓▓▓░░░░░")
+
+    bar_100 = format_progress_bar(100, 100)
+    assert bar_100.startswith("▓▓▓▓▓▓▓▓▓▓")
+
+
+def test_split_long_message():
+    short_text = "Hello world"
+    assert split_long_message(short_text, max_length=50) == [short_text]
+
+    multiline = "\n".join([f"Line {i}" for i in range(100)])
+    chunks = split_long_message(multiline, max_length=150)
+    assert len(chunks) > 1
+
+    reconstructed = "\n".join(chunks)
+    assert len(reconstructed.splitlines()) == 100
+
+
+def test_keyboard_builders():
+
+    kb_admin = main_menu_keyboard(is_super_admin=False)
+    assert len(kb_admin.inline_keyboard) == 2
+
+    kb_super = main_menu_keyboard(is_super_admin=True)
+    assert len(kb_super.inline_keyboard) == 3
+
+    assert len(back_home_keyboard().inline_keyboard[0]) == 2
+    assert len(choose_section_keyboard().inline_keyboard) == 2
+    assert len(quick_volume_keyboard().inline_keyboard) == 4
+    assert len(quick_duration_keyboard().inline_keyboard) == 4
+    assert len(confirm_keyboard("confirm").inline_keyboard[0]) == 2
+    assert len(admin_panel_keyboard().inline_keyboard) == 5
+
+    sample_user = BotUser(
+        id=1,
+        name="test_user",
+        section="tunnel",
+        sub_id="s1",
+        owner_admin_id=123,
+        total_bytes=1000,
+        duration_days=30,
+        expiry_at=datetime.now(timezone.utc),
+        status=UserStatus.ACTIVE.value,
+    )
+    users_kb = users_list_keyboard([sample_user], page=1, total_count=1)
+    assert len(users_kb.inline_keyboard) >= 3
+
+    card_kb = user_card_keyboard(sample_user)
+    assert len(card_kb.inline_keyboard) == 6
+
+    assert len(customer_menu_keyboard(is_super_admin=False).inline_keyboard) == 3
+    assert len(customer_menu_keyboard(is_super_admin=True).inline_keyboard) == 4
+    assert len(store_admin_dashboard_keyboard().inline_keyboard) == 6
+
+
+@pytest.mark.asyncio
+async def test_auth_middleware_gates_admin_and_registers_customers(tmp_path):
+    from aiogram.types import CallbackQuery
+
+    from bot.db.session import DatabaseManager
+
+    db_path = tmp_path / "auth_test.db"
+    manager = DatabaseManager(f"sqlite:///{db_path}")
+    await manager.init_db(super_admin_id=999999999)
+
+    middleware = AuthMiddleware(manager, super_admin_id=999999999)
+
+    mock_handler = AsyncMock(return_value="cust_ok")
+    mock_msg = MagicMock(spec=Message)
+    mock_msg.text = "/menu"
+    mock_msg.answer = AsyncMock()
+    cust_user = MagicMock(id=12345678, username="ali", full_name="Ali")
+    data = {"event_from_user": cust_user}
+
+    res_cust = await middleware(mock_handler, mock_msg, data)
+    assert res_cust == "cust_ok"
+    assert data["is_super_admin"] is False
+    assert data["customer"].telegram_id == 12345678
+
+    mock_handler.reset_mock()
+    mock_cb = MagicMock(spec=CallbackQuery)
+    mock_cb.data = "adm:config_types"
+    mock_cb.answer = AsyncMock()
+    data = {"event_from_user": cust_user}
+
+    res_blocked = await middleware(mock_handler, mock_cb, data)
+    assert res_blocked is None
+    mock_handler.assert_not_called()
+    mock_cb.answer.assert_called_once_with(texts_fa.ACCESS_DENIED, show_alert=True)
+
+    user_auth = MagicMock(id=999999999, username="admin", full_name="Boss")
+    data = {"event_from_user": user_auth}
+    mock_handler.reset_mock()
+    mock_cb.answer.reset_mock()
+
+    res_auth = await middleware(mock_handler, mock_cb, data)
+    assert res_auth == "cust_ok"
+    mock_handler.assert_called_once()
+    assert data["is_super_admin"] is True
+    assert data["admin"].role == AdminRole.SUPER_ADMIN.value
+
+    await manager.close()

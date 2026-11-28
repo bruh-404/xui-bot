@@ -1,0 +1,210 @@
+import asyncio
+import logging
+import re
+import sys
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
+
+from bot.config import Settings, get_settings
+from bot.db.session import DatabaseManager
+from bot.handlers import (
+    admin,
+    admin_store,
+    billing,
+    create_user,
+    start,
+    store,
+    users,
+    wallet,
+)
+from bot.handlers.middlewares import AuthMiddleware
+from bot.panel.client import PanelClient
+from bot.services.billing import BillingService
+from bot.services.discounts import DiscountService
+from bot.services.enforcer import EnforcerService
+from bot.services.finance import FinanceService
+from bot.services.store import StoreService
+from bot.services.users import UserService
+from bot.services.wallet import WalletService
+
+logger = logging.getLogger(__name__)
+
+
+class SensitiveDataFilter(logging.Filter):
+    def __init__(self, secrets: list[str]):
+        super().__init__()
+        self.secrets = [s for s in secrets if s and len(s) >= 4]
+
+    def _mask(self, val: str) -> str:
+        for secret in self.secrets:
+            val = val.replace(secret, "[REDACTED]")
+        return re.sub(r"\d{8,10}:[a-zA-Z0-9_-]{35}", "[REDACTED_BOT_TOKEN]", val)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = self._mask(record.msg)
+        if record.args:
+            masked_args = (
+                tuple(self._mask(a) if isinstance(a, str) else a for a in record.args)
+                if isinstance(record.args, tuple)
+                else record.args
+            )
+            record.args = masked_args
+        return True
+
+
+def setup_logging(settings: Settings) -> None:
+
+    log_level = getattr(logging, settings.log_level.upper(), logging.INFO)
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[logging.StreamHandler(sys.stdout)],
+    )
+
+    secrets_to_redact = [
+        settings.bot_token,
+        settings.panel_password,
+        settings.panel_login_secret,
+        settings.panel_api_token,
+    ]
+    redactor = SensitiveDataFilter(secrets_to_redact)
+    for handler in logging.root.handlers:
+        handler.addFilter(redactor)
+
+
+async def main() -> None:
+
+    settings = get_settings()
+    setup_logging(settings)
+    logger.info("Starting 3x-ui VPN Store & Management Bot...")
+
+    db_manager = DatabaseManager(settings.database_url)
+    await db_manager.init_db(super_admin_id=settings.super_admin_id)
+    logger.info("Database initialized successfully.")
+
+    panel_client = PanelClient(
+        base_url=settings.panel_url,
+        username=settings.panel_username,
+        password=settings.panel_password,
+        two_factor_code=settings.panel_login_secret,
+        api_token=settings.panel_api_token,
+        verify_ssl=settings.panel_verify_ssl,
+        timeout=settings.panel_timeout,
+    )
+
+    try:
+        adapter = await panel_client.get_adapter()
+        logger.info(
+            "Connected to 3x-ui panel (adapter: %s, detected version: %s)",
+            adapter.version_name,
+            panel_client.detected_version,
+        )
+    except Exception as e:
+        logger.warning(
+            "Initial panel connection failed: %s. Bot will start and retry automatically.", e
+        )
+
+    bot = Bot(
+        token=settings.bot_token,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher(storage=MemoryStorage())
+
+    user_service = UserService(
+        db_manager=db_manager,
+        panel_client=panel_client,
+        custom_sub_url=settings.custom_sub_url,
+    )
+    billing_service = BillingService(
+        db_manager=db_manager,
+        panel_client=panel_client,
+        excel_output_dir=settings.excel_output_dir,
+        archive_dir=settings.archive_dir,
+    )
+    discount_service = DiscountService(db_manager=db_manager, bot=bot)
+    wallet_service = WalletService(db_manager=db_manager, bot=bot)
+    store_service = StoreService(
+        db_manager=db_manager,
+        user_service=user_service,
+        discount_service=discount_service,
+        super_admin_id=settings.super_admin_id,
+    )
+    finance_service = FinanceService(
+        db_manager=db_manager,
+        panel_client=panel_client,
+        super_admin_id=settings.super_admin_id,
+        bot=bot,
+    )
+
+    enforcer = EnforcerService(
+        db_manager=db_manager,
+        panel_client=panel_client,
+        super_admin_id=settings.super_admin_id,
+        interval_seconds=settings.enforcer_interval_seconds,
+        cleanup_interval_minutes=settings.cleanup_interval_minutes,
+        bot=bot,
+    )
+    enforcer.scheduler.add_job(
+        finance_service.check_server_renewals,
+        "interval",
+        minutes=max(15, settings.notify_interval_minutes),
+        id="finance_server_renewals",
+        replace_existing=True,
+    )
+    enforcer.start()
+
+    dp["settings"] = settings
+    dp["db_manager"] = db_manager
+    dp["panel_client"] = panel_client
+    dp["user_service"] = user_service
+    dp["billing_service"] = billing_service
+    dp["discount_service"] = discount_service
+    dp["wallet_service"] = wallet_service
+    dp["store_service"] = store_service
+    dp["finance_service"] = finance_service
+    dp["super_admin_id"] = settings.super_admin_id
+
+    auth_middleware = AuthMiddleware(db_manager, super_admin_id=settings.super_admin_id)
+    dp.message.middleware(auth_middleware)
+    dp.callback_query.middleware(auth_middleware)
+
+    dp.include_router(start.router)
+    dp.include_router(wallet.router)
+    dp.include_router(store.router)
+    dp.include_router(admin_store.router)
+    dp.include_router(create_user.router)
+    dp.include_router(users.router)
+    dp.include_router(billing.router)
+    dp.include_router(admin.router)
+
+    try:
+        await bot.set_my_commands(
+            [
+                BotCommand(command="start", description="شروع و منوی فروشگاه"),
+                BotCommand(command="menu", description="نمایش منوی اصلی"),
+                BotCommand(command="admin", description="ورود به پنل مدیریت (ویژه ادمین)"),
+            ]
+        )
+        await bot.delete_webhook(drop_pending_updates=True)
+        logger.info("Bot is ready. Starting long polling...")
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        logger.info("Shutting down bot subsystems...")
+        enforcer.stop()
+        await panel_client.close()
+        await db_manager.close()
+        await bot.session.close()
+        logger.info("All subsystems shut down gracefully.")
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        logger.info("Bot stopped by user.")

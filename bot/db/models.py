@@ -1,0 +1,548 @@
+from datetime import datetime, timezone
+from enum import StrEnum
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class AdminRole(StrEnum):
+    SUPER_ADMIN = "super_admin"
+    ADMIN = "admin"
+
+
+class SectionType(StrEnum):
+    TUNNEL = "tunnel"
+    NORMAL = "normal"
+    INTERNATIONAL = "international"
+
+
+class UserStatus(StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+    DEPLETED = "depleted"
+    EXPIRED = "expired"
+    DELETED = "deleted"
+    UNHEALTHY = "unhealthy"
+
+
+class BillingEventType(StrEnum):
+    CREATE = "create"
+    VOLUME_RESET = "volume_reset"
+    VOLUME_CHANGE = "volume_change"
+    TIME_RESET = "time_reset"
+    TIME_CHANGE = "time_change"
+    DELETE = "delete"
+
+
+class TestScope(StrEnum):
+    __test__ = False
+    PER_TYPE = "per_type"
+    GLOBAL = "global"
+
+
+class WalletTxType(StrEnum):
+    TOPUP = "topup"
+    PURCHASE = "purchase"
+    RENEWAL = "renewal"
+    ADMIN_ADJUST = "admin_adjust"
+    REFUND = "refund"
+
+
+class ReceiptStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class DiscountType(StrEnum):
+    PERCENT = "percent"
+    FIXED = "fixed"
+
+
+class ReferralMode(StrEnum):
+    SIGNUP = "signup"
+    PURCHASE = "purchase"
+
+
+class Admin(Base):
+    __tablename__ = "admins"
+
+    telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    role: Mapped[str] = mapped_column(String(32), default=AdminRole.ADMIN.value, nullable=False)
+    display_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    users: Mapped[list["BotUser"]] = relationship(
+        back_populates="owner_admin",
+        lazy="selectin",
+        passive_deletes="all",
+    )
+
+
+class BotSettings(Base):
+    __tablename__ = "bot_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+
+    card_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    card_holder_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    receipt_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    support_contacts: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    welcome_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    test_scope: Mapped[str] = mapped_column(
+        String(32), default=TestScope.PER_TYPE.value, nullable=False
+    )
+
+    test_cooldown_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    referral_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    referral_mode: Mapped[str] = mapped_column(
+        String(32), default=ReferralMode.SIGNUP.value, nullable=False
+    )
+    referral_threshold: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    referral_reward_type: Mapped[str] = mapped_column(
+        String(16), default=DiscountType.FIXED.value, nullable=False
+    )
+    referral_reward_value: Mapped[int] = mapped_column(Integer, default=50000, nullable=False)
+    referral_lock_until_used: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    first_purchase_discount_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    first_purchase_discount_type: Mapped[str] = mapped_column(
+        String(16), default=DiscountType.PERCENT.value, nullable=False
+    )
+    first_purchase_discount_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(128), default="کاربر", nullable=False)
+    wallet_balance: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    referral_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    referred_by_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("customers.telegram_id", ondelete="SET NULL"), nullable=True
+    )
+    has_purchased: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    referral_progress_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    active_referral_discount_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    subscriptions: Mapped[list["BotUser"]] = relationship(
+        back_populates="customer",
+        lazy="selectin",
+    )
+
+
+class ConfigType(Base):
+    __tablename__ = "config_types"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    allow_custom_gb: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    price_per_gb: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    custom_gb_default_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    custom_gb_min: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    custom_gb_max: Mapped[float] = mapped_column(Float, default=500.0, nullable=False)
+    custom_gb_limit_ip: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    cost_per_gb: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+    auto_delete_days: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+
+    test_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    test_volume_gb: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    test_duration_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    test_limit_ip: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    test_cleanup_days: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    inbounds: Mapped[list["ConfigTypeInbound"]] = relationship(
+        back_populates="config_type",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    test_inbounds: Mapped[list["ConfigTypeTestInbound"]] = relationship(
+        back_populates="config_type",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    packages: Mapped[list["Package"]] = relationship(
+        back_populates="config_type",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class ConfigTypeInbound(Base):
+    __tablename__ = "config_type_inbounds"
+    __table_args__ = (UniqueConstraint("config_type_id", "inbound_id", name="uq_ct_inbound"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    config_type_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    inbound_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    config_type: Mapped[ConfigType] = relationship(back_populates="inbounds")
+
+
+class ConfigTypeTestInbound(Base):
+    __tablename__ = "config_type_test_inbounds"
+    __table_args__ = (UniqueConstraint("config_type_id", "inbound_id", name="uq_ct_test_inbound"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    config_type_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    inbound_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    config_type: Mapped[ConfigType] = relationship(back_populates="test_inbounds")
+
+
+class Package(Base):
+    __tablename__ = "packages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    config_type_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    volume_gb: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    duration_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    limit_ip: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    limit_hwid: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    price_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    inbound_ids_override: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    config_type: Mapped[ConfigType] = relationship(back_populates="packages")
+
+
+class InboundMap(Base):
+    __tablename__ = "inbound_map"
+
+    inbound_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    section: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class BotUser(Base):
+    __tablename__ = "bot_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    section: Mapped[str] = mapped_column(String(64), default="tunnel", nullable=False, index=True)
+    config_type_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    package_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("packages.id", ondelete="SET NULL"), nullable=True
+    )
+    customer_tg_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    owner_admin_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("admins.telegram_id"), nullable=True
+    )
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+
+    sub_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+
+    total_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    limit_ip: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    limit_hwid: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    expiry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default=UserStatus.ACTIVE.value, nullable=False)
+
+    expired_or_depleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    low_time_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    low_vol_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    reset_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_known_used_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    final_used_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+    owner_admin: Mapped[Admin | None] = relationship(back_populates="users", lazy="selectin")
+    customer: Mapped[Customer | None] = relationship(
+        back_populates="subscriptions", lazy="selectin"
+    )
+    config_type: Mapped[ConfigType | None] = relationship(lazy="selectin")
+    clients: Mapped[list["UserClient"]] = relationship(
+        back_populates="bot_user",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class UserClient(Base):
+    __tablename__ = "user_clients"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bot_user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("bot_users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    inbound_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    email: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    client_uuid: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    bot_user: Mapped[BotUser] = relationship(back_populates="clients")
+
+
+class TestClaim(Base):
+    __tablename__ = "test_claims"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    config_type_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    bot_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("bot_users.id", ondelete="SET NULL"), nullable=True
+    )
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+
+
+class PaymentReceipt(Base):
+    __tablename__ = "payment_receipts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    receipt_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    receipt_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    receipt_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    channel_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=ReceiptStatus.PENDING.value, nullable=False, index=True
+    )
+    reviewed_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class DiscountCode(Base):
+    __tablename__ = "discount_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    discount_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    value: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_discount_toman: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    min_purchase_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    max_uses: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    used_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    owner_tg_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    is_first_purchase_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_referral_reward: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class DiscountUsage(Base):
+    __tablename__ = "discount_usages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    discount_code_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("discount_codes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    discount_amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class WalletTransaction(Base):
+    __tablename__ = "wallet_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tx_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    gross_amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    discount_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    discount_code_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("discount_codes.id", ondelete="SET NULL"), nullable=True
+    )
+    receipt_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("payment_receipts.id", ondelete="SET NULL"), nullable=True
+    )
+    bot_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("bot_users.id", ondelete="SET NULL"), nullable=True
+    )
+    config_type_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+
+
+class IranServer(Base):
+    __tablename__ = "iran_servers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    monthly_price_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    purchase_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    next_renewal_date: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    last_reminded_for_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class BillingPeriod(Base):
+    __tablename__ = "billing_periods"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    section: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    excel_path: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+    events: Mapped[list["BillingEvent"]] = relationship(back_populates="period", lazy="selectin")
+
+
+class BillingEvent(Base):
+    __tablename__ = "billing_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    period_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("billing_periods.id"),
+        index=True,
+        nullable=False,
+    )
+    bot_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    billable_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    from_value: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    to_value: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    admin_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    period: Mapped[BillingPeriod] = relationship(back_populates="events")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    admin_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    target: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )

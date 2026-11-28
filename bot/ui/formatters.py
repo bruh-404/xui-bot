@@ -1,0 +1,125 @@
+from datetime import datetime, timezone
+
+import jdatetime
+
+BYTES_PER_GB = 1024**3
+PERSIAN_DIGITS_MAP = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def to_persian_digits(val: str | int | float) -> str:
+
+    return str(val).translate(PERSIAN_DIGITS_MAP)
+
+
+def format_bytes(bytes_count: int, use_persian_digits: bool = True) -> str:
+
+    if bytes_count < 0:
+        bytes_count = 0
+    gb = bytes_count / BYTES_PER_GB
+    formatted = f"{gb:.2f} GB"
+    if use_persian_digits:
+        return to_persian_digits(formatted)
+    return formatted
+
+
+def bytes_to_gb_float(bytes_count: int) -> float:
+
+    return round(bytes_count / BYTES_PER_GB, 2)
+
+
+def gb_to_bytes(gb: float | int) -> int:
+
+    return int(round(gb * BYTES_PER_GB))
+
+
+def format_remaining_time(expiry_at: datetime) -> str:
+
+    now = datetime.now(timezone.utc)
+    if expiry_at.tzinfo is None:
+        expiry_at = expiry_at.replace(tzinfo=timezone.utc)
+
+    if now >= expiry_at:
+        return "منقضی شده"
+
+    diff = expiry_at - now
+    days = diff.days
+    hours = diff.seconds // 3600
+
+    if days > 0 and hours > 0:
+        res = f"{days} روز و {hours} ساعت"
+    elif days > 0:
+        res = f"{days} روز"
+    elif hours > 0:
+        res = f"{hours} ساعت"
+    else:
+        minutes = max(1, (diff.seconds % 3600) // 60)
+        res = f"{minutes} دقیقه"
+
+    return to_persian_digits(res)
+
+
+def format_jalali_date(dt: datetime | None, include_time: bool = True) -> str:
+
+    if dt is None:
+        return "—"
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+
+    j_dt = jdatetime.datetime.fromgregorian(datetime=dt)
+    if include_time:
+        pattern = "%Y/%m/%d - %H:%M"
+    else:
+        pattern = "%Y/%m/%d"
+
+    formatted = j_dt.strftime(pattern)
+    return to_persian_digits(formatted)
+
+
+def format_progress_bar(used_bytes: int, total_bytes: int, length: int = 10) -> str:
+
+    if total_bytes <= 0:
+        percent = 0.0
+    else:
+        percent = min(100.0, max(0.0, (used_bytes / total_bytes) * 100.0))
+
+    filled = min(length, int(round((percent / 100.0) * length)))
+    empty = length - filled
+
+    bar = ("▓" * filled) + ("░" * empty)
+    pct_text = to_persian_digits(f"{int(round(percent))}%")
+    return f"{bar} {pct_text}"
+
+
+def split_long_message(text: str, max_length: int = 4000) -> list[str]:
+
+    if len(text) <= max_length:
+        return [text]
+
+    chunks: list[str] = []
+    lines = text.split("\n")
+    current_chunk: list[str] = []
+    current_len = 0
+
+    for line in lines:
+        line_len = len(line) + 1
+        if current_len + line_len > max_length:
+            if current_chunk:
+                chunks.append("\n".join(current_chunk))
+                current_chunk = []
+                current_len = 0
+
+            while len(line) > max_length:
+                chunks.append(line[:max_length])
+                line = line[max_length:]
+            if line:
+                current_chunk.append(line)
+                current_len = len(line) + 1
+        else:
+            current_chunk.append(line)
+            current_len += line_len
+
+    if current_chunk:
+        chunks.append("\n".join(current_chunk))
+
+    return chunks

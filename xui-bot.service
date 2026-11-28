@@ -1,0 +1,20 @@
+[Unit]
+Description=3x-ui Telegram Management Bot
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/xui-bot
+ExecStart=/opt/xui-bot/.venv/bin/python -m bot.main
+Restart=always
+RestartSec=5s
+EnvironmentFile=/opt/xui-bot/.env
+
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
