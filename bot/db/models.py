@@ -332,7 +332,9 @@ class BotUser(Base):
     expired_or_depleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    notified_2d: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     low_time_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notified_1h: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     low_vol_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     reset_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -409,6 +411,7 @@ class PaymentReceipt(Base):
     receipt_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     receipt_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     order_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    order_bot_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     order_package_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     order_config_type_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     order_volume_gb: Mapped[float | None] = mapped_column(Float, nullable=True)

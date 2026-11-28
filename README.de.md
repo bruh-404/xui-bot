@@ -56,7 +56,7 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 ### 4. Multi-Admin-Verwaltung, Automatisierung & Lebenszyklus
 - **Admin-Verwaltung (`Super-Admin` + Sub-Admins):** Der Super-Admin kann direkt im Bot neue Admins hinzufügen (per ID, `@username` oder Weiterleitung), aktivieren/deaktivieren oder sicher entfernen. Sub-Admins verwalten Shop, Rabatte, Zahlungsbelege und Serverstatus, während Admin-Verwaltung und Periodenabschluss dem Super-Admin vorbehalten bleiben.
 - `APScheduler`-Hintergrundjobs prüfen alle 60 Sekunden den Gesamtverbrauch über gemeinsam genutzte `subId`-Clients und berücksichtigen dabei zuverlässig unbegrenzte `totalGB = 0`-Tarife.
-- Automatische Kundenwarnungen bei unter 24 Stunden Restlaufzeit oder weniger als 1 GB Restvolumen.
+- **3-Stufen-Ablauferinnerung & Selbstbedienungs-Verlängerung:** Automatische Benachrichtigungen **2 Tage**, **1 Tag** und **1 Stunde** vor Ablauf inklusive Direkt-Button **Dienst verlängern**. Die Verlängerung wird nur für gekaufte Tarife innerhalb der letzten 48 Stunden freigeschaltet (nicht für Test-Accounts), unterstützt Guthaben, Rabattcodes sowie Direktzahlung und setzt Laufzeit und Traffic auf dem `3x-ui`-Panel vollständig zurück.
 
 ### 5. Sicherheit, Anti-Spam-Schutz & Automatischer Neustart
 - **Automatische Wiederherstellung nach Neustart / Stromausfall:** Die Unit `xui-bot.service` nutzt `After=network-online.target`, `Wants=network-online.target`, `Restart=always`, `RestartSec=5s` und `StartLimitIntervalSec=0`. Nach jedem Server-Reboot oder Ausfall startet systemd den Bot automatisch wieder, sobald das Netzwerk bereit ist.

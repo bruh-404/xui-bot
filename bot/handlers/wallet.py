@@ -8,7 +8,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 from bot.db.models import Customer, ReceiptStatus
 from bot.db.session import DatabaseManager
-from bot.db.store_repository import CustomerRepository
+from bot.db.store_repository import BotSettingsRepository, CustomerRepository
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.store import StoreError, StoreService
 from bot.services.wallet import (
@@ -20,7 +20,9 @@ from bot.services.wallet import (
 )
 from bot.ui.formatters import (
     CURRENCY_LABELS,
+    bidi_isolate,
     format_currency_amount,
+    format_date_localized,
     parse_user_amount_to_toman,
     split_long_message,
 )
@@ -303,9 +305,43 @@ async def _fulfill_direct_order_after_approval(
 ) -> None:
     async with db_manager.session() as session:
         cust = await CustomerRepository(session).get_by_id(receipt.customer_tg_id)
+        settings = await BotSettingsRepository(session).get()
     cust_lang = cust.language if cust else "fa"
+    active_curr = settings.active_currency or "IRT"
+    eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
 
     try:
+        if receipt.order_mode == "renew" and receipt.order_bot_user_id:
+            _, info = await store_service.renew_service(
+                customer_tg_id=receipt.customer_tg_id,
+                bot_user_id=receipt.order_bot_user_id,
+                discount_code=receipt.order_discount_code,
+                lang=cust_lang,
+            )
+            if bot:
+                final_disp = format_currency_amount(
+                    info["final_price"], active_curr, eur_rate, usd_rate, lang=cust_lang
+                )
+                bal_disp = format_currency_amount(
+                    info["new_balance"], active_curr, eur_rate, usd_rate, lang=cust_lang
+                )
+                msg = f"{tr(cust_lang, 'DIRECT_RENEW_AUTO_DONE')}\n\n" + tr(
+                    cust_lang,
+                    "RENEW_SUCCESS",
+                    name=info["user_name"],
+                    ct_name=bidi_isolate(info["config_type_name"]),
+                    pkg_label=bidi_isolate(info["package_label"]),
+                    expiry_date=format_date_localized(info["new_expiry_at"], lang=cust_lang),
+                    final_display=final_disp,
+                    balance_display=bal_disp,
+                )
+                await bot.send_message(
+                    chat_id=receipt.customer_tg_id,
+                    text=msg,
+                    reply_markup=customer_menu_keyboard(False, lang=cust_lang),
+                    parse_mode="HTML",
+                )
+            return
         if receipt.order_mode == "package" and receipt.order_package_id:
             _, links, sub_url, info = await store_service.purchase_package(
                 customer_tg_id=receipt.customer_tg_id,

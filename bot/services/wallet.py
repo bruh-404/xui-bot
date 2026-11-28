@@ -136,6 +136,7 @@ class WalletService:
         *,
         expected_amount_toman: int | None = None,
         order_mode: str | None = None,
+        order_bot_user_id: int | None = None,
         order_package_id: int | None = None,
         order_config_type_id: int | None = None,
         order_volume_gb: float | None = None,
@@ -166,6 +167,7 @@ class WalletService:
                 receipt_file_id=receipt_file_id,
                 receipt_text=receipt_text,
                 order_mode=order_mode,
+                order_bot_user_id=order_bot_user_id,
                 order_package_id=order_package_id,
                 order_config_type_id=order_config_type_id,
                 order_volume_gb=order_volume_gb,
@@ -180,11 +182,12 @@ class WalletService:
             eur_rate = settings.eur_rate_toman
             usd_rate = settings.usd_rate_toman
 
-        title_line = (
-            f"🛒 <b>رسید خرید مستقیم سرویس</b> (#{receipt.id})"
-            if order_mode
-            else f"💳 <b>رسید جدید شارژ کیف پول</b> (#{receipt.id})"
-        )
+        if order_mode == "renew":
+            title_line = f"🔄 <b>رسید تمدید سرویس</b> (#{receipt.id})"
+        elif order_mode:
+            title_line = f"🛒 <b>رسید خرید مستقیم سرویس</b> (#{receipt.id})"
+        else:
+            title_line = f"💳 <b>رسید جدید شارژ کیف پول</b> (#{receipt.id})"
         curr_note = ""
         if cust_curr != "IRT":
             disp = format_currency_amount(exp_amt, cust_curr, eur_rate, usd_rate, lang="en")

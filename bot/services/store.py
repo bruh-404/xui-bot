@@ -2,12 +2,13 @@ import asyncio
 import logging
 import secrets
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from bot.db.models import (
     BillingEventType,
     BotUser,
     ReferralMode,
+    UserStatus,
     WalletTxType,
     utc_now,
 )
@@ -556,4 +557,271 @@ class StoreService:
         )
         card["config_links"] = links
         card["sub_url"] = sub_url
+        card["can_renew"] = self.is_service_renewable(card["user"])
         return card
+
+    @staticmethod
+    def is_service_renewable(bot_user: BotUser, now: datetime | None = None) -> bool:
+        if bot_user.is_test or bot_user.status == UserStatus.DELETED.value:
+            return False
+        cur = now or utc_now()
+        exp = (
+            bot_user.expiry_at.replace(tzinfo=timezone.utc)
+            if bot_user.expiry_at.tzinfo is None
+            else bot_user.expiry_at
+        )
+        return (exp - cur) <= timedelta(hours=48)
+
+    async def get_renewal_quote(
+        self,
+        customer_tg_id: int,
+        bot_user_id: int,
+        lang: str = "fa",
+    ) -> dict:
+        async with self.db_manager.session() as session:
+            cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+            use_lang = (cust.language if cust else lang) or "fa"
+            user = await UserRepository(session).get_by_id(bot_user_id)
+            if (
+                not user
+                or user.customer_tg_id != customer_tg_id
+                or user.status == UserStatus.DELETED.value
+            ):
+                raise StoreError("service_not_found", tr(use_lang, "SERVICE_NOT_FOUND"))
+            if user.is_test:
+                raise StoreError("test_no_renew", tr(use_lang, "RENEW_NOT_ELIGIBLE_TEST"))
+            if not self.is_service_renewable(user):
+                raise StoreError("renew_too_early", tr(use_lang, "RENEW_TOO_EARLY"))
+
+            ct = (
+                await ConfigTypeRepository(session).get_by_id(user.config_type_id)
+                if user.config_type_id
+                else None
+            )
+            pkg = (
+                await PackageRepository(session).get_by_id(user.package_id)
+                if user.package_id
+                else None
+            )
+
+            if pkg is not None:
+                gross_price = pkg.price_toman
+                vol_gb = pkg.volume_gb
+                duration_days = pkg.duration_days
+                limit_ip = pkg.limit_ip
+                limit_hwid = pkg.limit_hwid
+                pkg_label = pkg.name
+                pkg_id = pkg.id
+                ct_name = ct.name if ct else user.section
+                ct_id = ct.id if ct else user.config_type_id
+            elif ct is not None and ct.price_per_gb > 0 and user.total_bytes > 0:
+                vol_gb = round(user.total_bytes / (1024**3), 2)
+                gross_price = int(round(vol_gb * ct.price_per_gb))
+                duration_days = max(1, user.duration_days)
+                limit_ip = user.limit_ip
+                limit_hwid = user.limit_hwid
+                pkg_label = (
+                    f"Renewal ({vol_gb:g} GB)" if use_lang != "fa" else f"تمدید ({vol_gb:g} گیگ)"
+                )
+                pkg_id = None
+                ct_name = ct.name
+                ct_id = ct.id
+            else:
+                raise StoreError("renew_no_pricing", tr(use_lang, "RENEW_NO_PRICING"))
+
+            return {
+                "bot_user_id": user.id,
+                "user_name": user.name,
+                "ct_id": ct_id,
+                "ct_name": ct_name,
+                "package_id": pkg_id,
+                "pkg_label": pkg_label,
+                "gross_price": gross_price,
+                "volume_gb": vol_gb,
+                "duration_days": duration_days,
+                "limit_ip": limit_ip,
+                "limit_hwid": limit_hwid,
+            }
+
+    async def renew_service(
+        self,
+        customer_tg_id: int,
+        bot_user_id: int,
+        discount_code: str | None = None,
+        lang: str = "fa",
+    ) -> tuple[BotUser, dict]:
+        async with self._customer_locks[customer_tg_id]:
+            quote = await self.get_renewal_quote(customer_tg_id, bot_user_id, lang=lang)
+            gross_price = int(quote["gross_price"])
+            ct_id = quote["ct_id"]
+            pkg_id = quote["package_id"]
+            vol_gb = float(quote["volume_gb"])
+            duration_days = int(quote["duration_days"])
+            total_bytes = gb_to_bytes(vol_gb) if vol_gb > 0 else 0
+
+            async with self.db_manager.session() as session:
+                cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+                if not cust:
+                    raise StoreError("customer_not_found", tr(lang, "ERR_START_FIRST"))
+                use_lang = cust.language or lang or "fa"
+                user = await UserRepository(session).get_by_id(bot_user_id)
+                if not user or user.customer_tg_id != customer_tg_id:
+                    raise StoreError("service_not_found", tr(use_lang, "SERVICE_NOT_FOUND"))
+
+                discount_obj = None
+                discount_amt = 0
+                if discount_code:
+                    (
+                        ok,
+                        disc_amt,
+                        final_price,
+                        err,
+                        dc,
+                    ) = await self.discount_service.validate_code_in_session(
+                        session,
+                        discount_code,
+                        cust,
+                        gross_price,
+                        config_type_id=ct_id,
+                        package_id=pkg_id,
+                        lang=use_lang,
+                    )
+                    if not ok:
+                        raise StoreError(
+                            "invalid_discount", err or tr(use_lang, "ERR_INVALID_DISCOUNT")
+                        )
+                    discount_amt = disc_amt
+                    discount_obj = dc
+                else:
+                    final_price = gross_price
+
+                if cust.wallet_balance < final_price:
+                    raise StoreError(
+                        "insufficient_balance",
+                        tr(
+                            use_lang,
+                            "ERR_INSUFFICIENT_BALANCE",
+                            final_price=final_price,
+                            balance=cust.wallet_balance,
+                        ),
+                    )
+                grouped_clients = self.user_service._group_clients_by_email(user.clients)
+
+            adapter = await self.user_service.get_adapter()
+            new_expiry = utc_now() + timedelta(days=duration_days)
+            expiry_ms = int(new_expiry.timestamp() * 1000)
+
+            for email, uid, ib_ids in grouped_clients:
+                await adapter.reset_client_traffic(email)
+                c_data = self.user_service._client_data_for(
+                    user,
+                    uid,
+                    email,
+                    total_bytes=total_bytes,
+                    expiry_ms=expiry_ms,
+                    enable=True,
+                )
+                await adapter.update_client(email, c_data, inbound_ids=ib_ids)
+
+            wallet_tx_id: int | None = None
+            async with self.db_manager.session() as session:
+                cust_repo = CustomerRepository(session)
+                wal_repo = WalletRepository(session)
+                user_repo = UserRepository(session)
+                billing_repo = BillingRepository(session)
+
+                cust = await cust_repo.get_by_id(customer_tg_id)
+                debited, new_balance = await cust_repo.debit_wallet_if_sufficient(
+                    customer_tg_id, final_price
+                )
+                if not debited:
+                    raise StoreError(
+                        "insufficient_balance", tr(use_lang, "ERR_INSUFFICIENT_BALANCE_SHORT")
+                    )
+
+                if discount_obj:
+                    dc_reloaded = await self.discount_service.validate_code_in_session(
+                        session,
+                        discount_obj.code,
+                        cust,
+                        gross_price,
+                        config_type_id=ct_id,
+                        package_id=pkg_id,
+                        lang=use_lang,
+                    )
+                    if not dc_reloaded[0] or not dc_reloaded[4]:
+                        raise StoreError(
+                            "invalid_discount",
+                            dc_reloaded[3] or tr(use_lang, "ERR_INVALID_DISCOUNT"),
+                        )
+                    try:
+                        await self.discount_service.consume_discount_in_session(
+                            session, cust, dc_reloaded[4], discount_amt
+                        )
+                    except ValueError as ve:
+                        if str(ve) == "discount_exhausted":
+                            raise StoreError(
+                                "invalid_discount", tr(use_lang, "DC_ERR_MAX_USES")
+                            ) from ve
+                        raise
+
+                await user_repo.update_volume(bot_user_id, total_bytes)
+                await user_repo.update_time(bot_user_id, duration_days, new_expiry)
+                await user_repo.update_tracking_fields(
+                    bot_user_id,
+                    last_known_used_bytes=0,
+                    notified_2d=False,
+                    low_time_notified=False,
+                    notified_1h=False,
+                    low_vol_notified=False,
+                )
+                await user_repo.increment_reset_count(bot_user_id)
+                await user_repo.update_status(
+                    bot_user_id, UserStatus.ACTIVE.value, clear_expired_marker=True
+                )
+
+                wallet_tx = await wal_repo.add_transaction(
+                    customer_tg_id=customer_tg_id,
+                    tx_type=WalletTxType.RENEWAL.value,
+                    amount_toman=-final_price,
+                    gross_amount_toman=gross_price,
+                    discount_toman=discount_amt,
+                    discount_code_id=discount_obj.id if discount_obj else None,
+                    bot_user_id=bot_user_id,
+                    config_type_id=ct_id,
+                    description=f"تمدید {quote['ct_name']} — {quote['pkg_label']}",
+                )
+                wallet_tx_id = wallet_tx.id
+
+                refreshed = await user_repo.get_by_id(bot_user_id)
+                period = await billing_repo.get_active_period(refreshed.section)
+                await billing_repo.add_event(
+                    period_id=period.id,
+                    bot_user_id=refreshed.id,
+                    user_name=refreshed.name,
+                    event_type=BillingEventType.VOLUME_RESET.value,
+                    billable_bytes=total_bytes,
+                    admin_id=self.super_admin_id,
+                    to_value=f"{vol_gb:g} GB / {duration_days} Days",
+                    note=f"تمدید مشتری ({quote['ct_name']}: {quote['pkg_label']})",
+                )
+
+            if self.campaign_service and final_price > 0 and wallet_tx_id:
+                try:
+                    await self.campaign_service.trigger_repeat_purchase(
+                        customer_tg_id, wallet_tx_id, final_price
+                    )
+                except Exception as e:
+                    logger.warning("Campaign trigger_repeat_purchase on renew failed: %s", e)
+
+            summary = {
+                "user_name": quote["user_name"],
+                "config_type_name": quote["ct_name"],
+                "package_label": quote["pkg_label"],
+                "gross_price": gross_price,
+                "discount_amount": discount_amt,
+                "final_price": final_price,
+                "new_balance": new_balance,
+                "new_expiry_at": new_expiry,
+            }
+            return refreshed, summary

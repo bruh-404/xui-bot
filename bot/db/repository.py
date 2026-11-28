@@ -313,7 +313,9 @@ class UserRepository:
             .values(
                 duration_days=duration_days,
                 expiry_at=new_expiry_at,
+                notified_2d=False,
                 low_time_notified=False,
+                notified_1h=False,
                 expired_or_depleted_at=None,
             )
         )
@@ -325,15 +327,21 @@ class UserRepository:
         user_id: int,
         *,
         last_known_used_bytes: int | None = None,
+        notified_2d: bool | None = None,
         low_time_notified: bool | None = None,
+        notified_1h: bool | None = None,
         low_vol_notified: bool | None = None,
         expired_or_depleted_at: datetime | None = None,
     ) -> bool:
         values: dict = {}
         if last_known_used_bytes is not None:
             values["last_known_used_bytes"] = last_known_used_bytes
+        if notified_2d is not None:
+            values["notified_2d"] = notified_2d
         if low_time_notified is not None:
             values["low_time_notified"] = low_time_notified
+        if notified_1h is not None:
+            values["notified_1h"] = notified_1h
         if low_vol_notified is not None:
             values["low_vol_notified"] = low_vol_notified
         if expired_or_depleted_at is not None:

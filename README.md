@@ -56,7 +56,7 @@ This project is a standalone management, storefront, and automation client built
 ### 4. Multi-Admin Access, Quota Enforcement & Lifecycle
 - **Admin Management (`Super Admin` + Sub-Admins):** The Super Admin can add sub-admins directly from the bot (by Telegram ID, `@username`, or forwarded message), toggle them active/inactive, or remove them (safely transferring ownership). Sub-admins gain access to storefront management, broadcast, receipt approval, discount creation, and server resource monitoring while only the Super Admin manages admins and closes billing periods.
 - `APScheduler` background jobs poll the panel every 60 seconds, aggregate traffic across clients sharing a `subId`, and enforce traffic/expiry caps safely without tripping over `totalGB = 0` unlimited plans.
-- Proactive customer notifications when remaining time drops under 24 hours or remaining data drops below 1 GB.
+- **3-Stage Expiry Reminders & Self-Service Renewal:** Automatically notifies customers at **2 days**, **1 day**, and **1 hour** before expiration with a one-tap **Renew Service** button. Renewal unlocks only for paid plans within 48 hours of expiry (disabled for trial accounts), supports wallet balance, discount codes, and direct card-to-card checkout, and resets both duration and traffic seamlessly on the `3x-ui` panel.
 - Automated post-expiry panel cleanup honoring per-config-type and test cleanup day settings.
 
 ### 5. Security, Anti-Spam Shield & Auto-Recovery

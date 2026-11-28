@@ -261,29 +261,79 @@ class EnforcerService:
                             and not user.is_test
                             and self.bot is not None
                         ):
+                            from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
                             from bot.db.store_repository import CustomerRepository
                             from bot.ui.i18n import tr
 
                             cust = await CustomerRepository(session).get_by_id(user.customer_tg_id)
                             cust_lang = cust.language if cust else "fa"
+                            renew_kb = InlineKeyboardMarkup(
+                                inline_keyboard=[
+                                    [
+                                        InlineKeyboardButton(
+                                            text=tr(cust_lang, "BTN_MYPKG_RENEW"),
+                                            callback_data=f"mypkg:renew:{user.id}",
+                                        )
+                                    ]
+                                ]
+                            )
                             sec_remaining = (user_exp - now).total_seconds()
-                            if (
+                            if not user.notified_1h and 0 < sec_remaining <= 3600:
+                                try:
+                                    await self.bot.send_message(
+                                        chat_id=user.customer_tg_id,
+                                        text=tr(cust_lang, "EXPIRY_ALERT_1H", name=user.name),
+                                        reply_markup=renew_kb,
+                                        parse_mode="HTML",
+                                    )
+                                    await user_repo.update_tracking_fields(
+                                        user.id,
+                                        notified_1h=True,
+                                        low_time_notified=True,
+                                        notified_2d=True,
+                                    )
+                                    metrics["alerts_sent"] += 1
+                                except Exception as err:
+                                    logger.warning("Failed sending 1-hour alert: %s", err)
+                            elif (
                                 not user.low_time_notified
-                                and 0 < sec_remaining <= 86400
+                                and 3600 < sec_remaining <= 86400
                                 and user.duration_days >= 2
                             ):
                                 try:
                                     await self.bot.send_message(
                                         chat_id=user.customer_tg_id,
                                         text=tr(cust_lang, "LOW_TIME_ALERT", name=user.name),
+                                        reply_markup=renew_kb,
                                         parse_mode="HTML",
                                     )
                                     await user_repo.update_tracking_fields(
-                                        user.id, low_time_notified=True
+                                        user.id,
+                                        low_time_notified=True,
+                                        notified_2d=True,
                                     )
                                     metrics["alerts_sent"] += 1
                                 except Exception as err:
                                     logger.warning("Failed sending 1-day alert: %s", err)
+                            elif (
+                                not user.notified_2d
+                                and 86400 < sec_remaining <= 172800
+                                and user.duration_days >= 3
+                            ):
+                                try:
+                                    await self.bot.send_message(
+                                        chat_id=user.customer_tg_id,
+                                        text=tr(cust_lang, "EXPIRY_ALERT_2D", name=user.name),
+                                        reply_markup=renew_kb,
+                                        parse_mode="HTML",
+                                    )
+                                    await user_repo.update_tracking_fields(
+                                        user.id, notified_2d=True
+                                    )
+                                    metrics["alerts_sent"] += 1
+                                except Exception as err:
+                                    logger.warning("Failed sending 2-day alert: %s", err)
 
                             if (
                                 not is_unlimited

@@ -484,6 +484,7 @@ async def msg_direct_pay_receipt(
             receipt_file_id=file_id,
             receipt_text=receipt_text,
             order_mode=data.get("buy_mode"),
+            order_bot_user_id=data.get("renew_bot_user_id"),
             order_package_id=data.get("package_id"),
             order_config_type_id=data.get("ct_id"),
             order_volume_gb=data.get("volume_gb"),
@@ -514,10 +515,12 @@ async def msg_direct_pay_receipt(
 async def cb_checkout_confirm(
     query: CallbackQuery,
     state: FSMContext,
+    db_manager: DatabaseManager,
     store_service: StoreService,
     is_super_admin: bool = False,
     is_admin: bool = False,
     lang: str = "fa",
+    currency: str = "IRT",
 ):
     is_admin_view = is_admin or is_super_admin
     data = await state.get_data()
@@ -525,6 +528,46 @@ async def cb_checkout_confirm(
     await query.answer()
 
     try:
+        if data["buy_mode"] == "renew":
+            _, info = await store_service.renew_service(
+                customer_tg_id=query.from_user.id,
+                bot_user_id=int(data["renew_bot_user_id"]),
+                discount_code=data.get("discount_code"),
+                lang=lang,
+            )
+            await state.clear()
+            async with db_manager.session() as session:
+                settings = await BotSettingsRepository(session).get()
+            final_disp = format_currency_amount(
+                info["final_price"],
+                currency,
+                settings.eur_rate_toman,
+                settings.usd_rate_toman,
+                lang=lang,
+            )
+            bal_disp = format_currency_amount(
+                info["new_balance"],
+                currency,
+                settings.eur_rate_toman,
+                settings.usd_rate_toman,
+                lang=lang,
+            )
+            text = tr(
+                lang,
+                "RENEW_SUCCESS",
+                name=info["user_name"],
+                ct_name=bidi_isolate(info["config_type_name"]),
+                pkg_label=bidi_isolate(info["package_label"]),
+                expiry_date=format_date_localized(info["new_expiry_at"], lang=lang),
+                final_display=final_disp,
+                balance_display=bal_disp,
+            )
+            await safe_edit_message(
+                query,
+                text=text,
+                reply_markup=customer_menu_keyboard(is_super_admin=is_admin_view, lang=lang),
+            )
+            return
         if data["buy_mode"] == "package":
             _, links, sub_url, info = await store_service.purchase_package(
                 customer_tg_id=query.from_user.id,
@@ -641,7 +684,43 @@ async def cb_my_package_view(query: CallbackQuery, store_service: StoreService, 
         limit_ip=limit_txt,
     )
     await safe_edit_message(
-        query, text=text, reply_markup=my_package_details_keyboard(user.id, lang=lang)
+        query,
+        text=text,
+        reply_markup=my_package_details_keyboard(
+            user.id, lang=lang, can_renew=bool(card.get("can_renew", False))
+        ),
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("mypkg:renew:"))
+async def cb_my_package_renew(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    user_id = int(query.data.split(":")[2])
+    try:
+        quote = await store_service.get_renewal_quote(query.from_user.id, user_id, lang=lang)
+    except StoreError as e:
+        await query.answer(e.message, show_alert=True)
+        return
+
+    await state.set_state(StoreBuySG.confirming_checkout)
+    await state.update_data(
+        buy_mode="renew",
+        renew_bot_user_id=quote["bot_user_id"],
+        package_id=quote["package_id"],
+        ct_id=quote["ct_id"],
+        ct_name=quote["ct_name"],
+        pkg_label=f"🔄 {quote['pkg_label']} ({quote['user_name']})",
+        gross_price=quote["gross_price"],
+        discount_code=None,
+    )
+    await _render_checkout_card(
+        query, state, store_service, query.from_user.id, lang=lang, currency=currency
     )
     await query.answer()
 

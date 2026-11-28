@@ -771,25 +771,24 @@ def my_packages_keyboard(subs: list, lang: str = "fa") -> InlineKeyboardMarkup:
             icon = "⚫"
         else:
             icon = "🔴"
-        tag = (
-            " [Trial]"
-            if (getattr(s, "is_test", False) and lang == "en")
-            else (
-                " [Test]"
-                if (getattr(s, "is_test", False) and lang == "de")
-                else (" [تست]" if getattr(s, "is_test", False) else "")
+        ct_obj = getattr(s, "config_type", None)
+        ct_name = ct_obj.name if ct_obj is not None else section_label(s.section, lang)
+        is_test = bool(getattr(s, "is_test", False))
+        if is_test:
+            tag = "[Trial]" if lang == "en" else ("[Test]" if lang == "de" else "[تست]")
+            label = f"{dir_mark(lang)}{icon} {ltr_isolate(s.name)} {tag} ({bidi_isolate(ct_name)})"
+        else:
+            vol_txt = (
+                "∞"
+                if s.total_bytes == 0
+                else format_vol_short(round(s.total_bytes / (1024**3), 1), lang=lang)
             )
-        )
-        vol_txt = (
-            "∞"
-            if s.total_bytes == 0
-            else format_vol_short(round(s.total_bytes / (1024**3), 1), lang=lang)
-        )
-        vol_iso = rtl_isolate(vol_txt) if lang == "fa" else ltr_isolate(vol_txt)
+            vol_iso = rtl_isolate(vol_txt) if lang == "fa" else ltr_isolate(vol_txt)
+            label = f"{dir_mark(lang)}{icon} {ltr_isolate(s.name)} [{bidi_isolate(ct_name)}] ({vol_iso})"
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f"{dir_mark(lang)}{icon} {bidi_isolate(s.name)}{tag} ({vol_iso})",
+                    text=label,
                     callback_data=f"mypkg:view:{s.id}",
                 )
             ]
@@ -798,28 +797,39 @@ def my_packages_keyboard(subs: list, lang: str = "fa") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def my_package_details_keyboard(bot_user_id: int, lang: str = "fa") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+def my_package_details_keyboard(
+    bot_user_id: int, lang: str = "fa", can_renew: bool = False
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_MYPKG_SUB"), callback_data=f"mypkg:sub:{bot_user_id}"
+            ),
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_MYPKG_CFG"), callback_data=f"mypkg:cfg:{bot_user_id}"
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_MYPKG_QR"), callback_data=f"mypkg:qr:{bot_user_id}"
+            )
+        ],
+    ]
+    if can_renew:
+        rows.append(
             [
                 InlineKeyboardButton(
-                    text=tr(lang, "BTN_MYPKG_SUB"), callback_data=f"mypkg:sub:{bot_user_id}"
-                ),
-                InlineKeyboardButton(
-                    text=tr(lang, "BTN_MYPKG_CFG"), callback_data=f"mypkg:cfg:{bot_user_id}"
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    text=tr(lang, "BTN_MYPKG_QR"), callback_data=f"mypkg:qr:{bot_user_id}"
+                    text=tr(lang, "BTN_MYPKG_RENEW"), callback_data=f"mypkg:renew:{bot_user_id}"
                 )
-            ],
-            [
-                InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:mypackages"),
-                InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu"),
-            ],
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:mypackages"),
+            InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu"),
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def test_config_types_keyboard(config_types: list, lang: str = "fa") -> InlineKeyboardMarkup:

@@ -86,7 +86,23 @@ TRANSLATIONS_FA_EXTRA: dict[str, str] = {
     "INVALID_RECEIPT_INPUT": "⚠️ لطفاً عکس رسید یا متن شماره پیگیری را ارسال نمایید.",
     "RECEIPT_APPROVED_USER": "✅ <b>رسید پرداخت شما (#{receipt_id}) تأیید شد!</b>\n\n💰 مبلغ افزوده‌شده: <b>{amount:,} تومان</b>\n👛 موجودی فعلی کیف پول شما: <b>{balance:,} تومان</b>",
     "RECEIPT_REJECTED_USER": "❌ <b>رسید پرداخت شما (#{receipt_id}) تأیید نشد.</b>\n💰 مبلغ: {amount:,} تومان\n📝 توضیح: {reason}\n\nدر صورت نیاز می‌توانید مجدداً رسید معتبر ارسال کنید یا با پشتیبانی تماس بگیرید.",
-    "LOW_TIME_ALERT": "⏳ <b>یادآوری اتمام اشتراک!</b>\n\nکمتر از <b>۱ روز (۲۴ ساعت)</b> تا پایان اعتبار سرویس <code>{name}</code> باقی مانده است.\nبرای جلوگیری از قطع اتصال، از منوی ربات اقدام به تمدید یا خرید مجدد فرمایید.",
+    "EXPIRY_ALERT_2D": "⏳ <b>یادآوری تمدید اشتراک (۲ روز باقی‌مانده)!</b>\n\nکمتر از <b>۲ روز</b> تا پایان اعتبار سرویس <code>{name}</code> باقی مانده است.\nلطفاً برای جلوگیری از قطع شدن، از دکمهٔ زیر اقدام به تمدید سرویس خود کنید (با تمدید، زمان و حجم سرویس ریست می‌شود).",
+    "LOW_TIME_ALERT": "⏳ <b>یادآوری تمدید اشتراک (۱ روز باقی‌مانده)!</b>\n\nکمتر از <b>۱ روز (۲۴ ساعت)</b> تا پایان اعتبار سرویس <code>{name}</code> باقی مانده است.\nلطفاً همین حالا از دکمهٔ زیر سرویس خود را تمدید کنید تا زمان و حجم آن ریست شود.",
+    "EXPIRY_ALERT_1H": "🚨 <b>هشدار فوری اتمام اشتراک (کمتر از ۱ ساعت)!</b>\n\nکمتر از <b>۱ ساعت</b> تا پایان اعتبار سرویس <code>{name}</code> باقی مانده است!\nبرای جلوگیری از قطع اتصال، همین الان دکمهٔ تمدید را بزنید تا زمان و حجم سرویس شما ریست شود.",
+    "BTN_MYPKG_RENEW": "🔄 تمدید سرویس",
+    "RENEW_NOT_ELIGIBLE_TEST": "⚠️ اکانت‌های تست قابلیت تمدید ندارند.",
+    "RENEW_TOO_EARLY": "⚠️ گزینهٔ تمدید فقط زمانی فعال است که کمتر از ۲ روز (۴۸ ساعت) به پایان اعتبار سرویس باقی مانده باشد.",
+    "RENEW_NO_PRICING": "⚠️ تعرفهٔ تمدید برای این سرویس یافت نشد. لطفاً سرویس جدید تهیه کنید.",
+    "RENEW_SUCCESS": (
+        "🎉 <b>سرویس شما با موفقیت تمدید شد!</b>\n\n"
+        "🔹 سرویس: <code>{name}</code>\n"
+        "📦 نوع / بسته: <b>{ct_name} — {pkg_label}</b>\n"
+        "🔄 وضعیت: <b>زمان و حجم سرویس ریست شد</b>\n"
+        "📅 تاریخ انقضای جدید: <b>{expiry_date}</b>\n"
+        "💳 مبلغ پرداختی: <b>{final_display}</b>\n"
+        "👛 موجودی باقی‌مانده: <b>{balance_display}</b>"
+    ),
+    "DIRECT_RENEW_AUTO_DONE": "🎉 پرداخت شما تأیید شد و سرویس به‌صورت خودکار تمدید (زمان و حجم ریست) شد!",
     "LOW_VOL_ALERT": "📦 <b>هشدار اتمام حجم سرویس!</b>\n\nکمتر از <b>۱ گیگابایت</b> از حجم سرویس <code>{name}</code> باقی مانده است (باقی‌مانده: <b>{rem}</b>).\nبرای جلوگیری از قطع شدن، سرویس جدید تهیه کنید.",
     "DC_ERR_INVALID": "❌ کد تخفیف واردشده معتبر نیست یا غیرفعال شده است.",
     "DC_ERR_OWNER_ONLY": "⛔ این کد تخفیف اختصاصی بوده و فقط روی حساب کاربری صاحب آن قابل استفاده است.",
@@ -414,7 +430,23 @@ TRANSLATIONS_EN: dict[str, str] = {
     "INVALID_RECEIPT_INPUT": "⚠️ Please send a receipt photo or transaction text reference.",
     "RECEIPT_APPROVED_USER": "✅ <b>Your payment receipt (#{receipt_id}) was approved!</b>\n\n💰 Credited: <b>{amount:,} Toman</b>\n👛 New Wallet Balance: <b>{balance:,} Toman</b>",
     "RECEIPT_REJECTED_USER": "❌ <b>Your payment receipt (#{receipt_id}) was rejected.</b>\n💰 Amount: {amount:,} Toman\n📝 Reason: {reason}\n\nPlease double-check and resend or contact support.",
-    "LOW_TIME_ALERT": "⏳ <b>Subscription Expiring Soon!</b>\n\nLess than <b>24 hours</b> remain on your service <code>{name}</code>.\nRenew or purchase a new plan to avoid disconnection.",
+    "EXPIRY_ALERT_2D": "\u200e⏳ <b>Renewal Reminder (2 Days Left)!</b>\n\nLess than <b>2 days</b> remain on your service <code>{name}</code>.\nTap below to renew now — both your duration and traffic will be freshly reset.",
+    "LOW_TIME_ALERT": "\u200e⏳ <b>Renewal Reminder (1 Day Left)!</b>\n\nLess than <b>24 hours</b> remain on your service <code>{name}</code>.\nRenew now using the button below so your duration and traffic reset without interruption.",
+    "EXPIRY_ALERT_1H": "\u200e🚨 <b>Urgent Expiry Warning (Less Than 1 Hour Left)!</b>\n\nLess than <b>1 hour</b> remains on your service <code>{name}</code>!\nTap Renew below right now to reset your time and traffic immediately.",
+    "BTN_MYPKG_RENEW": "🔄 Renew Service",
+    "RENEW_NOT_ELIGIBLE_TEST": "⚠️ Trial accounts cannot be renewed.",
+    "RENEW_TOO_EARLY": "⚠️ Renewal is only available when 2 days (48 hours) or less remain on your service.",
+    "RENEW_NO_PRICING": "⚠️ Renewal pricing is not available for this service. Please buy a new plan.",
+    "RENEW_SUCCESS": (
+        "\u200e🎉 <b>Service Renewed Successfully!</b>\n\n"
+        "🔹 Service: <code>{name}</code>\n"
+        "📦 Plan: <b>{ct_name} — {pkg_label}</b>\n"
+        "🔄 Status: <b>Duration & traffic have been reset</b>\n"
+        "📅 New Expiry: <b>{expiry_date}</b>\n"
+        "💳 Paid: <b>{final_display}</b>\n"
+        "👛 Remaining Balance: <b>{balance_display}</b>"
+    ),
+    "DIRECT_RENEW_AUTO_DONE": "🎉 Payment approved! Your service was renewed automatically (time & traffic reset).",
     "LOW_VOL_ALERT": "📦 <b>Low Traffic Warning!</b>\n\nLess than <b>1 GB</b> remains on your service <code>{name}</code> (remaining: <b>{rem}</b>).\nPlease renew or get a new plan soon.",
     "DC_ERR_INVALID": "❌ Promo code is invalid or inactive.",
     "DC_ERR_OWNER_ONLY": "⛔ This promo code is personal and can only be used by its owner.",
@@ -775,7 +807,23 @@ TRANSLATIONS_DE: dict[str, str] = {
     "INVALID_RECEIPT_INPUT": "⚠️ Bitte senden Sie ein Belegfoto oder eine Referenznummer.",
     "RECEIPT_APPROVED_USER": "✅ <b>Ihr Zahlungsbeleg (#{receipt_id}) wurde bestätigt!</b>\n\n💰 Gutgeschrieben: <b>{amount:,} Toman</b>\n👛 Neues Guthaben: <b>{balance:,} Toman</b>",
     "RECEIPT_REJECTED_USER": "❌ <b>Ihr Zahlungsbeleg (#{receipt_id}) wurde abgelehnt.</b>\n💰 Betrag: {amount:,} Toman\n📝 Grund: {reason}\n\nBitte prüfen Sie die Angaben oder kontaktieren Sie den Support.",
-    "LOW_TIME_ALERT": "⏳ <b>Abo läuft bald ab!</b>\n\nFür Ihren Dienst <code>{name}</code> verbleiben weniger als <b>24 Stunden</b>.\nVerlängern Sie rechtzeitig, um eine Unterbrechung zu vermeiden.",
+    "EXPIRY_ALERT_2D": "\u200e⏳ <b>Verlängerungserinnerung (2 Tage übrig)!</b>\n\nFür Ihren Dienst <code>{name}</code> verbleiben weniger als <b>2 Tage</b>.\nVerlängern Sie jetzt über den Button unten — Laufzeit und Datenvolumen werden zurückgesetzt.",
+    "LOW_TIME_ALERT": "\u200e⏳ <b>Verlängerungserinnerung (1 Tag übrig)!</b>\n\nFür Ihren Dienst <code>{name}</code> verbleiben weniger als <b>24 Stunden</b>.\nTippen Sie unten auf Verlängern, um Laufzeit und Traffic nahtlos zurückzusetzen.",
+    "EXPIRY_ALERT_1H": "\u200e🚨 <b>Dringende Ablaufwarnung (unter 1 Stunde)!</b>\n\nFür Ihren Dienst <code>{name}</code> verbleibt weniger als <b>1 Stunde</b>!\nVerlängern Sie jetzt sofort, um Laufzeit und Traffic zurückzusetzen.",
+    "BTN_MYPKG_RENEW": "🔄 Dienst verlängern",
+    "RENEW_NOT_ELIGIBLE_TEST": "⚠️ Test-Accounts können nicht verlängert werden.",
+    "RENEW_TOO_EARLY": "⚠️ Eine Verlängerung ist erst ab maximal 2 Tagen (48 Stunden) Restlaufzeit verfügbar.",
+    "RENEW_NO_PRICING": "⚠️ Für diesen Dienst ist kein Verlängerungstarif verfügbar.",
+    "RENEW_SUCCESS": (
+        "\u200e🎉 <b>Dienst erfolgreich verlängert!</b>\n\n"
+        "🔹 Dienst: <code>{name}</code>\n"
+        "📦 Tarif: <b>{ct_name} — {pkg_label}</b>\n"
+        "🔄 Status: <b>Laufzeit & Traffic wurden zurückgesetzt</b>\n"
+        "📅 Neues Ablaufdatum: <b>{expiry_date}</b>\n"
+        "💳 Bezahlt: <b>{final_display}</b>\n"
+        "👛 Restguthaben: <b>{balance_display}</b>"
+    ),
+    "DIRECT_RENEW_AUTO_DONE": "🎉 Zahlung bestätigt! Ihr Dienst wurde automatisch verlängert (Zeit & Traffic zurückgesetzt).",
     "LOW_VOL_ALERT": "📦 <b>Wenig Datenvolumen übrig!</b>\n\nFür Ihren Dienst <code>{name}</code> ist weniger als <b>1 GB</b> übrig (Rest: <b>{rem}</b>).\nBitte erneuern oder kaufen Sie ein neues Paket.",
     "DC_ERR_INVALID": "❌ Rabattcode ist ungültig oder deaktiviert.",
     "DC_ERR_OWNER_ONLY": "⛔ Dieser Code ist personengebunden und nur für den Inhaber gültig.",
