@@ -9,7 +9,11 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 from bot.db.models import Admin, AdminRole
 from bot.db.repository import AdminRepository
 from bot.db.session import DatabaseManager
-from bot.db.store_repository import CustomerRepository, RequiredChannelRepository
+from bot.db.store_repository import (
+    BotSettingsRepository,
+    CustomerRepository,
+    RequiredChannelRepository,
+)
 from bot.services.campaigns import check_user_missing_chats
 from bot.ui.i18n import normalize_lang, tr
 from bot.ui.keyboards import force_join_keyboard
@@ -92,20 +96,14 @@ class AuthMiddleware(BaseMiddleware):
                 if customer is not None
                 else normalize_lang(init_lc)
             )
-            currency = (
-                customer.currency
-                if customer is not None and getattr(customer, "currency", None)
-                else ("EUR" if lang == "de" else "IRT")
-            )
+            settings = await BotSettingsRepository(session).get()
             data["customer"] = customer
             data["lang"] = lang
-            data["currency"] = currency
+            data["currency"] = settings.active_currency or "IRT"
 
             if not is_admin:
-                from bot.db.store_repository import BotSettingsRepository
                 from bot.ui.formatters import to_persian_digits
 
-                settings = await BotSettingsRepository(session).get()
                 if settings.anti_spam_enabled:
                     rl = self.rate_limiter.check(
                         user_id=telegram_id,
@@ -130,11 +128,9 @@ class AuthMiddleware(BaseMiddleware):
                 if settings.force_join_enabled:
                     bypass_fjoin = False
                     if isinstance(event, CallbackQuery) and event.data:
-                        if event.data in (
-                            "fjoin:check",
-                            "cust:lang",
-                            "cust:currency",
-                        ) or event.data.startswith(("set_lang:", "set_curr:")):
+                        if event.data in ("fjoin:check", "cust:lang") or event.data.startswith(
+                            "set_lang:"
+                        ):
                             bypass_fjoin = True
                     if not bypass_fjoin:
                         req_rows = await RequiredChannelRepository(session).list_all(

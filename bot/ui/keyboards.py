@@ -20,9 +20,7 @@ from bot.ui.formatters import (
 from bot.ui.i18n import LANG_LABELS, SUPPORTED_LANGS, section_label, tr
 
 
-def language_selector_keyboard(
-    current_lang: str = "fa", lang: str = "fa", current_currency: str = "IRT"
-) -> InlineKeyboardMarkup:
+def language_selector_keyboard(current_lang: str = "fa", lang: str = "fa") -> InlineKeyboardMarkup:
     rows = []
     for code in SUPPORTED_LANGS:
         mark = "✅ " if code == current_lang else ""
@@ -34,14 +32,6 @@ def language_selector_keyboard(
                 )
             ]
         )
-    rows.append(
-        [
-            InlineKeyboardButton(
-                text=tr(lang, "BTN_CURRENCY", curr=current_currency),
-                callback_data="cust:currency",
-            )
-        ]
-    )
     rows.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -590,12 +580,6 @@ def wallet_menu_keyboard(lang: str = "fa", currency: str = "IRT") -> InlineKeybo
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=tr(lang, "BTN_WALLET_TOPUP"), callback_data="wallet:topup")],
-            [
-                InlineKeyboardButton(
-                    text=tr(lang, "BTN_CURRENCY", curr=currency),
-                    callback_data="cust:currency",
-                )
-            ],
             [InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")],
         ]
     )

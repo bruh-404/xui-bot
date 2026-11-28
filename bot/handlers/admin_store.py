@@ -41,7 +41,14 @@ from bot.services.discounts import (
     parse_allowed_package_ids,
 )
 from bot.ui import texts_fa
-from bot.ui.formatters import format_jalali_date, format_vol_short, rtl_join, to_persian_digits
+from bot.ui.formatters import (
+    CURRENCY_LABELS,
+    SUPPORTED_CURRENCIES,
+    format_jalali_date,
+    format_vol_short,
+    rtl_join,
+    to_persian_digits,
+)
 from bot.ui.keyboards import cancel_keyboard
 
 if TYPE_CHECKING:
@@ -1130,7 +1137,8 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
         f"📢 کانال رسید پرداخت: <code>{s.receipt_channel_id or 'تنظیم نشده'}</code>\n"
         f"💬 ادمین پشتیبانی (تماس با ادمین): {s.support_contacts or 'تنظیم نشده (آیدی ادمین مدیریت مخفی است)'}\n"
         f"📣 عضویت اجباری کانال/گروه: <b>{fjoin_fa}</b>\n"
-        f"💱 نرخ ارزها: <b>€1 = {s.eur_rate_toman:,} ت</b> | <b>$1 = {s.usd_rate_toman:,} ت</b>\n"
+        f"💱 واحد پول ربات: <b>{CURRENCY_LABELS.get(s.active_currency, s.active_currency)}</b> "
+        f"(€1 = {s.eur_rate_toman:,} ت | $1 = {s.usd_rate_toman:,} ت)\n"
         f"🧪 محدودیت تست: <b>{scope_fa}</b> | بازه: <b>{cd_fa}</b>\n"
         f"🛡 ضداسپم: <b>{antispam_fa}</b>"
     )
@@ -1149,7 +1157,7 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
             [
                 InlineKeyboardButton(text="📣 عضویت اجباری کانال/گروه", callback_data="adm:fjoin"),
                 InlineKeyboardButton(
-                    text="💱 نرخ ارز (EUR / USD)", callback_data="adm:currency_rates"
+                    text="💱 واحد پول و نرخ ارز", callback_data="adm:currency_rates"
                 ),
             ],
             [
@@ -3158,14 +3166,24 @@ async def cb_currency_rates_menu(
     await state.clear()
     async with db_manager.session() as session:
         s = await BotSettingsRepository(session).get()
+    active_lbl = CURRENCY_LABELS.get(s.active_currency, s.active_currency)
     text = (
-        "💱 <b>تنظیم نرخ تبدیل ارزها (نسبت به تومان)</b>\n\n"
-        f"🇪🇺 هر ۱ یورو (EUR): <b>{s.eur_rate_toman:,} تومان</b>\n"
-        f"🇺🇸 هر ۱ دلار (USD): <b>{s.usd_rate_toman:,} تومان</b>\n\n"
-        "<i>کاربران (از جمله کاربران آلمانی و انگلیسی) می‌توانند از بخش کیف پول یا دستور /currency واحد پول خود را به یورو، دلار یا تومان تغییر دهند.</i>"
+        "💱 <b>تنظیم واحد پول ربات و نرخ ارزها</b>\n\n"
+        f"📌 واحد پول فعال فعلی (برای تمام کاربران): <b>{active_lbl}</b>\n"
+        f"🇪🇺 نرخ هر ۱ یورو (EUR): <b>{s.eur_rate_toman:,} تومان</b>\n"
+        f"🇺🇸 نرخ هر ۱ دلار (USD): <b>{s.usd_rate_toman:,} تومان</b>\n\n"
+        "<i>تعیین واحد پول فقط توسط ادمین انجام می‌شود و روی تمام بخش‌های فروشگاه اعمال می‌گردد.</i>"
     )
+    curr_buttons = [
+        InlineKeyboardButton(
+            text=("✅ " if s.active_currency == c else "") + CURRENCY_LABELS[c],
+            callback_data=f"adm:set_bot_curr:{c}",
+        )
+        for c in SUPPORTED_CURRENCIES
+    ]
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
+            curr_buttons,
             [
                 InlineKeyboardButton(text="🇪🇺 تغییر نرخ یورو (EUR)", callback_data="adm:set_eur"),
                 InlineKeyboardButton(text="🇺🇸 تغییر نرخ دلار (USD)", callback_data="adm:set_usd"),
@@ -3178,6 +3196,20 @@ async def cb_currency_rates_menu(
     )
     await safe_edit_message(query, text=text, reply_markup=kb)
     await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:set_bot_curr:"))
+async def cb_set_bot_active_currency(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    chosen = query.data.split(":")[2].upper()
+    if chosen not in SUPPORTED_CURRENCIES:
+        await query.answer("⚠️ واحد پول نامعتبر است.", show_alert=True)
+        return
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(active_currency=chosen)
+    await query.answer(f"✅ واحد پول ربات روی {CURRENCY_LABELS[chosen]} تنظیم شد.")
+    await cb_currency_rates_menu(query, state, db_manager)
 
 
 @router.callback_query(F.data == "adm:set_eur")

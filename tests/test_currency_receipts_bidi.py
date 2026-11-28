@@ -18,8 +18,9 @@ from bot.ui.formatters import format_currency_amount, parse_user_amount_to_toman
 from bot.ui.keyboards import (
     buy_packages_keyboard,
     checkout_confirm_keyboard,
-    currency_selector_keyboard,
+    language_selector_keyboard,
     wallet_amounts_keyboard,
+    wallet_menu_keyboard,
 )
 from bot.ui.keyboards import (
     test_config_types_keyboard as build_test_config_types_keyboard,
@@ -106,8 +107,10 @@ def test_bidi_isolation_across_fa_en_de_and_multi_currency_formatting():
     assert "€2" in eur_kb.inline_keyboard[0][0].text
     assert eur_kb.inline_keyboard[0][0].callback_data == "topup_amt:140000"
 
-    curr_kb = currency_selector_keyboard(current_currency="EUR", lang="de")
-    assert any(b.callback_data == "set_curr:EUR" for r in curr_kb.inline_keyboard for b in r)
+    lang_kb = language_selector_keyboard(current_lang="de", lang="de")
+    assert not any(b.callback_data == "cust:currency" for r in lang_kb.inline_keyboard for b in r)
+    wal_kb = wallet_menu_keyboard(lang="de", currency="EUR")
+    assert not any(b.callback_data == "cust:currency" for r in wal_kb.inline_keyboard for b in r)
 
     ck_kb = checkout_confirm_keyboard(
         has_code=False, can_afford=False, lang="de", shortfall_display="€2.57"
@@ -303,3 +306,16 @@ async def test_in_channel_reply_and_edit_price_and_hash_divider_log(wallet_env):
     async with db.session() as session:
         c6001 = await CustomerRepository(session).get_by_id(6001)
         assert c6001.wallet_balance == 160000
+
+    async with db.session() as session:
+        await BotSettingsRepository(session).update(active_currency="EUR")
+
+    mw = AuthMiddleware(db, super_admin_id=900001)
+    handler = AsyncMock(return_value="ok")
+    cust_user = MagicMock(id=6001, username="ch_user", full_name="Channel User", language_code="fa")
+    cb_test = MagicMock(spec=CallbackQuery)
+    cb_test.data = "cust:wallet"
+    cb_test.answer = AsyncMock()
+    ctx = {"event_from_user": cust_user}
+    await mw(handler, cb_test, ctx)
+    assert ctx["currency"] == "EUR"

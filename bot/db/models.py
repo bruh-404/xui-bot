@@ -152,6 +152,7 @@ class BotSettings(Base):
     anti_spam_window_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     anti_spam_ban_seconds: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
     force_join_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    active_currency: Mapped[str] = mapped_column(String(8), default="IRT", nullable=False)
     eur_rate_toman: Mapped[int] = mapped_column(BigInteger, default=70000, nullable=False)
     usd_rate_toman: Mapped[int] = mapped_column(BigInteger, default=65000, nullable=False)
 

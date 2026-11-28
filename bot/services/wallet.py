@@ -175,7 +175,7 @@ class WalletService:
             channel_id = settings.receipt_channel_id
             cust_name = cust.full_name
             cust_username = f"@{cust.username}" if cust.username else "بدون یوزرنیم"
-            cust_curr = cust.currency or "IRT"
+            cust_curr = settings.active_currency or "IRT"
             cust_bal = cust.wallet_balance
             eur_rate = settings.eur_rate_toman
             usd_rate = settings.usd_rate_toman
@@ -281,7 +281,7 @@ class WalletService:
 
             cust_target = await cust_repo.get_by_id(receipt.customer_tg_id)
             cust_lang = cust_target.language if cust_target else "fa"
-            cust_curr = cust_target.currency if cust_target else "IRT"
+            cust_curr = settings.active_currency or "IRT"
             eur_rate = settings.eur_rate_toman
             usd_rate = settings.usd_rate_toman
 
