@@ -36,15 +36,22 @@ This project is a standalone management, storefront, and automation client built
 - `My Packages` dashboard showing active subscriptions, remaining traffic (or unlimited status), remaining duration, subscription URL, per-inbound links, and QR codes.
 
 ### 2. Dynamic Config Types, Packages & Test Accounts
-- Admin creates custom config types (such as Tunnel or International), links target `3x-ui` inbounds, and configures either fixed plans (including unlimited `totalGB = 0` accounts with `limitIp` and `limitHwid`) or custom pay-per-GB purchases.
+- Admin creates custom config types (such as Tunnel or International), links target `3x-ui` inbounds, and displays **both fixed packages and dynamic pay-per-GB purchases side by side** on the customer plan screen (including unlimited `totalGB = 0` accounts with `limitIp` and `limitHwid`).
+- Full-width RTL-safe package list and interactive **Package Detail & Edit Card** — click any plan to inspect all parameters and edit its name, volume, duration, IP limit, price, active state, or delete it with confirmation.
 - Dedicated test configuration system supporting per-type inbound subsets, configurable traffic/duration/IP limits, and either shared global or independent per-type periodic/lifetime cooldowns.
 - Automatic removal of expired or depleted test and paid clients from the panel after a configurable retention period per config type.
 
-### 3. Referrals, Discounts & Broadcasts
-- Built-in referral links tracking invited signups and successful referral purchases.
-- Milestone reward campaigns with optional reward lock until the user redeems their active bonus code.
-- **Advanced Discount & Gift Codes:** Supports **percentage (`%`)**, **fixed Toman**, and **free-purchase gift codes scoped to a specific config type** (e.g., 1 free *International* subscription with `0 Toman` deducted from wallet). Codes support expiration by hours or days (`6h`, `1d`, `7d`, `30d`, unlimited), maximum user capacity limits, first-purchase-only rules, single-client targeting (via Telegram ID, `@username`, panel username, forwarded message, or recent-users picker), and inline code toggle/deletion.
-- Multi-type broadcast sender (`text`, `photo`, `video`, `document`) with delivery statistics and configurable support contact card.
+### 3. Forced Channel Join, Campaigns & Package-Scoped Discounts
+- **Forced Channel/Group Membership:** Admin-toggleable forced-join gate across one or more Telegram channels/groups. Before adding any chat, the bot automatically checks via Telegram API that it is already an admin/member and prompts the admin to add it first if not.
+- **Unified Anti-Abuse Reward Campaigns:** Issue percentage, fixed Toman, or package-scoped free-purchase codes through 6 acquisition models:
+  1. **Bot Referrals** — inviting new users to the Telegram bot.
+  2. **Channel Join** — joining specified channel(s) (verified live, 1 claim per user).
+  3. **Channel Referral** — inviting friends via referral link who join all specified channels (e.g., 6 channels).
+  4. **Time-Limited Events** — active until a configured end timestamp.
+  5. **Repeat Purchases** — e.g., earn a discount after 4 paid orders for the 5th purchase (`0`-Toman free orders and trials never count).
+  6. **Referral First Approved Top-Up** — rewards the referrer once an invited user's first payment receipt is approved by an admin (protected by atomic approval, minimum-amount floor, self-referral blocking, and unique credit ledgers).
+- **Package-Scoped Discount & Gift Codes:** Supports **percentage (`%`)**, **fixed Toman**, and **single free-purchase gift codes** scoped to a specific config type **and specific selectable packages** (the user can redeem only once on one of the allowed packages). Codes support hour/day expiration (`6h`, `1d`, `7d`, `30d`, unlimited), atomic max-use limits, first-purchase rules, and single-client targeting.
+- **Separated Support & Management Admins:** The Support Contact page displays only the explicitly configured support admin contact and never exposes the management admin's numeric Telegram ID. Multi-type broadcast sender (`text`, `photo`, `video`, `document`) included.
 
 ### 4. Multi-Admin Access, Quota Enforcement & Lifecycle
 - **Admin Management (`Super Admin` + Sub-Admins):** The Super Admin can add sub-admins directly from the bot (by Telegram ID, `@username`, or forwarded message), toggle them active/inactive, or remove them (safely transferring ownership). Sub-admins gain access to storefront management, broadcast, receipt approval, discount creation, and server resource monitoring while only the Super Admin manages admins and closes billing periods.
@@ -86,6 +93,7 @@ xui-bot/
 │   ├── services/
 │   │   ├── anti_spam.py
 │   │   ├── billing.py
+│   │   ├── campaigns.py
 │   │   ├── discounts.py
 │   │   ├── enforcer.py
 │   │   ├── excel.py

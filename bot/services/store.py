@@ -44,11 +44,13 @@ class StoreService:
         user_service: UserService,
         discount_service: DiscountService,
         super_admin_id: int,
+        campaign_service=None,
     ):
         self.db_manager = db_manager
         self.user_service = user_service
         self.discount_service = discount_service
         self.super_admin_id = super_admin_id
+        self.campaign_service = campaign_service
         self._customer_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def preview_checkout_price(
@@ -57,6 +59,7 @@ class StoreService:
         gross_price_toman: int,
         discount_code: str | None = None,
         config_type_id: int | None = None,
+        package_id: int | None = None,
         lang: str | None = None,
     ) -> dict:
 
@@ -84,6 +87,7 @@ class StoreService:
                     cust,
                     gross_price_toman,
                     config_type_id=config_type_id,
+                    package_id=package_id,
                     lang=use_lang,
                 )
                 if not ok:
@@ -259,6 +263,7 @@ class StoreService:
                         cust,
                         gross_price_toman,
                         config_type_id=config_type_id,
+                        package_id=package_id,
                         lang=use_lang,
                     )
                     if not ok:
@@ -308,6 +313,7 @@ class StoreService:
             )
 
             was_first_purchase = False
+            wallet_tx_id: int | None = None
             created_emails = [inst["email"] for inst in client_instances]
 
             try:
@@ -331,11 +337,24 @@ class StoreService:
                             cust,
                             gross_price_toman,
                             config_type_id=config_type_id,
+                            package_id=package_id,
+                            lang=use_lang,
                         )
-                        if dc_reloaded[4]:
+                        if not dc_reloaded[0] or not dc_reloaded[4]:
+                            raise StoreError(
+                                "invalid_discount",
+                                dc_reloaded[3] or tr(use_lang, "ERR_INVALID_DISCOUNT"),
+                            )
+                        try:
                             await self.discount_service.consume_discount_in_session(
                                 session, cust, dc_reloaded[4], discount_amt
                             )
+                        except ValueError as ve:
+                            if str(ve) == "discount_exhausted":
+                                raise StoreError(
+                                    "invalid_discount", tr(use_lang, "DC_ERR_MAX_USES")
+                                ) from ve
+                            raise
 
                     bot_user = await user_repo.create_user(
                         name=unique_name,
@@ -354,7 +373,7 @@ class StoreService:
                         client_instances=client_instances,
                     )
 
-                    await wal_repo.add_transaction(
+                    wallet_tx = await wal_repo.add_transaction(
                         customer_tg_id=customer_tg_id,
                         tx_type=WalletTxType.PURCHASE.value,
                         amount_toman=-final_price,
@@ -365,6 +384,7 @@ class StoreService:
                         config_type_id=config_type_id,
                         description=f"خرید {config_type_name} — {package_label}",
                     )
+                    wallet_tx_id = wallet_tx.id
 
                     if not cust.has_purchased:
                         cust.has_purchased = True
@@ -389,6 +409,14 @@ class StoreService:
                 await self.discount_service.handle_referral_trigger(
                     customer_tg_id, ReferralMode.PURCHASE.value
                 )
+
+            if self.campaign_service and final_price > 0 and wallet_tx_id:
+                try:
+                    await self.campaign_service.trigger_repeat_purchase(
+                        customer_tg_id, wallet_tx_id, final_price
+                    )
+                except Exception as e:
+                    logger.warning("Campaign trigger_repeat_purchase failed: %s", e)
 
             receipt_summary = {
                 "config_type_name": config_type_name,

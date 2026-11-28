@@ -83,6 +83,15 @@ class ReferralMode(StrEnum):
     PURCHASE = "purchase"
 
 
+class CampaignType(StrEnum):
+    BOT_REFERRAL = "bot_referral"
+    CHANNEL_JOIN = "channel_join"
+    CHANNEL_REFERRAL = "channel_referral"
+    TIME_EVENT = "time_event"
+    REPEAT_PURCHASE = "repeat_purchase"
+    REFERRAL_FIRST_TOPUP = "referral_first_topup"
+
+
 class Admin(Base):
     __tablename__ = "admins"
 
@@ -142,6 +151,7 @@ class BotSettings(Base):
     anti_spam_max_requests: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
     anti_spam_window_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     anti_spam_ban_seconds: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    force_join_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
@@ -431,6 +441,8 @@ class DiscountCode(Base):
         nullable=True,
         index=True,
     )
+    allowed_package_ids: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     is_first_purchase_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_referral_reward: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -556,6 +568,84 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     target: Mapped[str | None] = mapped_column(String(128), nullable=True)
     details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class RequiredChannel(Base):
+    __tablename__ = "required_channels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False, index=True)
+    username: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    invite_link: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class RewardCampaign(Base):
+    __tablename__ = "reward_campaigns"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    campaign_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    reward_discount_type: Mapped[str] = mapped_column(
+        String(16), default=DiscountType.PERCENT.value, nullable=False
+    )
+    reward_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reward_config_type_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="SET NULL"), nullable=True
+    )
+    reward_allowed_package_ids: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    reward_valid_hours: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    threshold: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    min_amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    channels_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lock_until_used: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class CampaignProgress(Base):
+    __tablename__ = "campaign_progress"
+    __table_args__ = (UniqueConstraint("campaign_id", "customer_tg_id", name="uq_camp_prog_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("reward_campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    progress_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    active_discount_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    claims_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class CampaignCredit(Base):
+    __tablename__ = "campaign_credits"
+    __table_args__ = (UniqueConstraint("campaign_id", "source_key", name="uq_camp_credit_src"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("reward_campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    beneficiary_tg_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    source_key: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

@@ -1,10 +1,13 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.models import (
     BotSettings,
+    CampaignCredit,
+    CampaignProgress,
     ConfigType,
     ConfigTypeInbound,
     ConfigTypeTestInbound,
@@ -15,6 +18,8 @@ from bot.db.models import (
     Package,
     PaymentReceipt,
     ReceiptStatus,
+    RequiredChannel,
+    RewardCampaign,
     TestClaim,
     TestScope,
     WalletTransaction,
@@ -133,6 +138,15 @@ class CustomerRepository:
         )
         res = await self.session.execute(stmt)
         return int(res.scalar_one() or 0)
+
+    async def list_referrals_of(self, referrer_id: int) -> list[Customer]:
+        stmt = (
+            select(Customer)
+            .where(Customer.referred_by_id == referrer_id)
+            .order_by(Customer.joined_at.asc())
+        )
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
 
     async def list_all_ids(self, include_blocked: bool = False) -> list[int]:
         stmt = select(Customer.telegram_id)
@@ -333,6 +347,23 @@ class PackageRepository:
         stmt = select(Package).where(Package.id == package_id)
         res = await self.session.execute(stmt)
         return res.scalar_one_or_none()
+
+    async def get_by_ids(self, package_ids: list[int]) -> list[Package]:
+        if not package_ids:
+            return []
+        stmt = select(Package).where(Package.id.in_(package_ids)).order_by(Package.id.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def update(self, package_id: int, **kwargs) -> Package | None:
+        pkg = await self.get_by_id(package_id)
+        if not pkg:
+            return None
+        for key, value in kwargs.items():
+            if hasattr(pkg, key):
+                setattr(pkg, key, value)
+        await self.session.flush()
+        return pkg
 
     async def list_for_config_type(
         self, config_type_id: int, active_only: bool = True
@@ -548,6 +579,8 @@ class DiscountRepository:
         max_uses: int = 1,
         owner_tg_id: int | None = None,
         target_config_type_id: int | None = None,
+        allowed_package_ids: str | None = None,
+        campaign_id: int | None = None,
         is_first_purchase_only: bool = False,
         is_referral_reward: bool = False,
     ) -> DiscountCode:
@@ -562,6 +595,8 @@ class DiscountRepository:
             max_uses=max_uses,
             owner_tg_id=owner_tg_id,
             target_config_type_id=target_config_type_id,
+            allowed_package_ids=allowed_package_ids,
+            campaign_id=campaign_id,
             is_first_purchase_only=is_first_purchase_only,
             is_referral_reward=is_referral_reward,
         )
@@ -649,10 +684,15 @@ class DiscountRepository:
     ) -> None:
         stmt = (
             update(DiscountCode)
-            .where(DiscountCode.id == discount_code_id)
+            .where(
+                DiscountCode.id == discount_code_id,
+                DiscountCode.used_count < DiscountCode.max_uses,
+            )
             .values(used_count=DiscountCode.used_count + 1)
         )
-        await self.session.execute(stmt)
+        res = await self.session.execute(stmt)
+        if res.rowcount == 0:
+            raise ValueError("discount_exhausted")
         self.session.add(
             DiscountUsage(
                 discount_code_id=discount_code_id,
@@ -661,6 +701,178 @@ class DiscountRepository:
             )
         )
         await self.session.flush()
+
+
+class RequiredChannelRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def list_all(self, active_only: bool = True) -> list[RequiredChannel]:
+        stmt = select(RequiredChannel)
+        if active_only:
+            stmt = stmt.where(RequiredChannel.is_active.is_(True))
+        stmt = stmt.order_by(RequiredChannel.id.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def upsert(
+        self,
+        chat_id: int,
+        title: str,
+        username: str | None = None,
+        invite_link: str | None = None,
+    ) -> RequiredChannel:
+        stmt = select(RequiredChannel).where(RequiredChannel.chat_id == chat_id)
+        res = await self.session.execute(stmt)
+        existing = res.scalar_one_or_none()
+        if existing:
+            existing.title = title
+            existing.username = username
+            existing.invite_link = invite_link or existing.invite_link
+            existing.is_active = True
+            await self.session.flush()
+            return existing
+        ch = RequiredChannel(
+            chat_id=chat_id,
+            title=title,
+            username=username,
+            invite_link=invite_link,
+            is_active=True,
+        )
+        self.session.add(ch)
+        await self.session.flush()
+        return ch
+
+    async def delete(self, channel_id: int) -> bool:
+        stmt = select(RequiredChannel).where(RequiredChannel.id == channel_id)
+        res = await self.session.execute(stmt)
+        ch = res.scalar_one_or_none()
+        if not ch:
+            return False
+        await self.session.delete(ch)
+        await self.session.flush()
+        return True
+
+
+class CampaignRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self,
+        name: str,
+        campaign_type: str,
+        reward_discount_type: str,
+        reward_value: int,
+        *,
+        reward_config_type_id: int | None = None,
+        reward_allowed_package_ids: str | None = None,
+        reward_valid_hours: int = 0,
+        threshold: int = 1,
+        min_amount_toman: int = 0,
+        channels_json: str | None = None,
+        starts_at: datetime | None = None,
+        ends_at: datetime | None = None,
+        lock_until_used: bool = True,
+    ) -> RewardCampaign:
+        camp = RewardCampaign(
+            name=name,
+            campaign_type=campaign_type,
+            reward_discount_type=reward_discount_type,
+            reward_value=reward_value,
+            reward_config_type_id=reward_config_type_id,
+            reward_allowed_package_ids=reward_allowed_package_ids,
+            reward_valid_hours=reward_valid_hours,
+            threshold=max(1, threshold),
+            min_amount_toman=max(0, min_amount_toman),
+            channels_json=channels_json,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            lock_until_used=lock_until_used,
+            is_active=True,
+        )
+        self.session.add(camp)
+        await self.session.flush()
+        return camp
+
+    async def get_by_id(self, campaign_id: int) -> RewardCampaign | None:
+        stmt = select(RewardCampaign).where(RewardCampaign.id == campaign_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def list_all(
+        self, active_only: bool = False, campaign_type: str | None = None
+    ) -> list[RewardCampaign]:
+        stmt = select(RewardCampaign)
+        if active_only:
+            stmt = stmt.where(RewardCampaign.is_active.is_(True))
+        if campaign_type:
+            stmt = stmt.where(RewardCampaign.campaign_type == campaign_type)
+        stmt = stmt.order_by(RewardCampaign.created_at.desc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def toggle_active(self, campaign_id: int) -> bool | None:
+        camp = await self.get_by_id(campaign_id)
+        if not camp:
+            return None
+        camp.is_active = not camp.is_active
+        await self.session.flush()
+        return camp.is_active
+
+    async def delete(self, campaign_id: int) -> bool:
+        camp = await self.get_by_id(campaign_id)
+        if not camp:
+            return False
+        await self.session.delete(camp)
+        await self.session.flush()
+        return True
+
+    async def get_or_create_progress(
+        self, campaign_id: int, customer_tg_id: int
+    ) -> CampaignProgress:
+        stmt = select(CampaignProgress).where(
+            CampaignProgress.campaign_id == campaign_id,
+            CampaignProgress.customer_tg_id == customer_tg_id,
+        )
+        res = await self.session.execute(stmt)
+        prog = res.scalar_one_or_none()
+        if prog:
+            return prog
+        prog = CampaignProgress(
+            campaign_id=campaign_id,
+            customer_tg_id=customer_tg_id,
+            progress_count=0,
+            claims_count=0,
+        )
+        self.session.add(prog)
+        await self.session.flush()
+        return prog
+
+    async def clear_active_discount_for_code(self, discount_code_id: int) -> None:
+        stmt = (
+            update(CampaignProgress)
+            .where(CampaignProgress.active_discount_id == discount_code_id)
+            .values(active_discount_id=None)
+        )
+        await self.session.execute(stmt)
+
+    async def try_record_credit(
+        self, campaign_id: int, beneficiary_tg_id: int, source_key: str
+    ) -> bool:
+        try:
+            async with self.session.begin_nested():
+                self.session.add(
+                    CampaignCredit(
+                        campaign_id=campaign_id,
+                        beneficiary_tg_id=beneficiary_tg_id,
+                        source_key=source_key,
+                    )
+                )
+                await self.session.flush()
+            return True
+        except IntegrityError:
+            return False
 
 
 class IranServerRepository:

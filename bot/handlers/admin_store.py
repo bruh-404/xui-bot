@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -15,21 +16,32 @@ from aiogram.types import (
     Message,
 )
 
-from bot.db.models import DiscountType, ReferralMode, TestScope
+from bot.db.models import CampaignType, DiscountType, ReferralMode, TestScope
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import (
     BotSettingsRepository,
+    CampaignRepository,
     ConfigTypeRepository,
     CustomerRepository,
     DiscountRepository,
     IranServerRepository,
     PackageRepository,
+    RequiredChannelRepository,
 )
 from bot.handlers.middlewares import safe_edit_message
 from bot.panel.client import PanelClient
-from bot.services.discounts import DiscountService
+from bot.services.campaigns import (
+    parse_channels_json,
+    parse_chat_identifier,
+    verify_bot_in_chat,
+)
+from bot.services.discounts import (
+    DiscountService,
+    format_discount_label,
+    parse_allowed_package_ids,
+)
 from bot.ui import texts_fa
-from bot.ui.formatters import format_jalali_date
+from bot.ui.formatters import format_jalali_date, format_vol_short, rtl_join, to_persian_digits
 from bot.ui.keyboards import cancel_keyboard
 
 if TYPE_CHECKING:
@@ -55,6 +67,7 @@ class AdminStoreSG(StatesGroup):
     pkg_add_days = State()
     pkg_add_limit_ip = State()
     pkg_add_price = State()
+    pkg_edit_val = State()
 
     ct_test_vol = State()
     ct_test_hours = State()
@@ -70,6 +83,7 @@ class AdminStoreSG(StatesGroup):
     antispam_max = State()
     antispam_window = State()
     antispam_ban = State()
+    fjoin_add_chat = State()
 
     broadcast_msg = State()
 
@@ -77,10 +91,23 @@ class AdminStoreSG(StatesGroup):
     dc_type = State()
     dc_val = State()
     dc_config_type = State()
+    dc_packages = State()
     dc_target = State()
     dc_days = State()
     dc_max_uses = State()
     dc_first_only = State()
+
+    camp_type = State()
+    camp_name = State()
+    camp_channels = State()
+    camp_threshold = State()
+    camp_min_amt = State()
+    camp_duration = State()
+    camp_rtype = State()
+    camp_rval = State()
+    camp_rct = State()
+    camp_rpkgs = State()
+    camp_rvalid = State()
 
     ref_threshold = State()
     ref_reward_val = State()
@@ -246,13 +273,13 @@ async def cb_ct_view(query: CallbackQuery, state: FSMContext, db_manager: Databa
 
     status_txt = "🟢 فعال" if ct.is_active else "⚫ غیرفعال"
     custom_txt = (
-        f"{ct.price_per_gb:,} تومان/گیگ"
+        f"🟢 فعال ({ct.price_per_gb:,} تومان/گیگ — کنار بسته‌های ثابت نمایش داده می‌شود)"
         if (ct.allow_custom_gb and ct.price_per_gb > 0)
-        else "غیرفعال"
+        else "⚫ غیرفعال"
     )
     cost_txt = f"{ct.cost_per_gb:,} تومان/گیگ" if ct.cost_per_gb > 0 else "رایگان (۰)"
     test_txt = (
-        f"🟢 فعال ({ct.test_volume_gb:g}G / {ct.test_duration_hours}h)"
+        f"🟢 فعال ({format_vol_short(ct.test_volume_gb, 'fa')} • {to_persian_digits(ct.test_duration_hours)} ساعت)"
         if ct.test_enabled
         else "⚫ غیرفعال"
     )
@@ -261,8 +288,8 @@ async def cb_ct_view(query: CallbackQuery, state: FSMContext, db_manager: Databa
         f"🧩 <b>مدیریت نوع کانفیگ: {ct.name}</b>\n\n"
         f"📊 وضعیت: <b>{status_txt}</b>\n"
         f"🔌 اینباندهای متصل: <b>{len(ct.inbounds)} اینباند</b>\n"
-        f"📦 تعداد بسته‌ها: <b>{len(ct.packages)} بسته</b>\n"
-        f"✏️ تعرفه حجم دلخواه: <b>{custom_txt}</b>\n"
+        f"📦 بسته‌های ثابت: <b>{len(ct.packages)} بسته</b>\n"
+        f"✏️ فروش گیگی (داینامیک): <b>{custom_txt}</b>\n"
         f"📉 هزینه دیتاسنتر: <b>{cost_txt}</b>\n"
         f"🗑 پاکسازی پس از پایان: <b>{ct.auto_delete_days} روز</b>\n"
         f"🧪 وضعیت تست این نوع: <b>{test_txt}</b>"
@@ -453,14 +480,17 @@ async def cb_ct_packages_list(query: CallbackQuery, state: FSMContext, db_manage
     buttons = []
     for p in pkgs:
         icon = "🟢" if p.is_active else "⚫"
-        vol = "نامحدود" if p.volume_gb <= 0 else f"{p.volume_gb:g}G"
+        vol_txt = format_vol_short(p.volume_gb, lang="fa")
+        lim_txt = f"{to_persian_digits(p.limit_ip)} کاربره" if p.limit_ip > 0 else "نامحدود کاربر"
+        days_txt = f"{to_persian_digits(p.duration_days)} روز"
+        price_txt = f"{to_persian_digits(f'{p.price_toman:,}')} ت"
+        meta = rtl_join([vol_txt, lim_txt, days_txt], lang="fa", sep=" • ")
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f"{icon} {p.name} ({vol} | {p.limit_ip}ک | {p.price_toman:,}ت)",
-                    callback_data=f"adm:pkg_tog:{p.id}:{ct_id}",
-                ),
-                InlineKeyboardButton(text="🗑", callback_data=f"adm:pkg_del:{p.id}:{ct_id}"),
+                    text=f"\u200f{icon} {p.name} ({meta}) — {price_txt}",
+                    callback_data=f"adm:pkg_view:{p.id}",
+                )
             ]
         )
     buttons.append(
@@ -469,26 +499,219 @@ async def cb_ct_packages_list(query: CallbackQuery, state: FSMContext, db_manage
     buttons.append(
         [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data=f"adm:ct_view:{ct_id}")]
     )
+    dyn_note = (
+        f"\n✏️ فروش گیگی داینامیک کنار بسته‌ها: <b>فعال ({ct.price_per_gb:,} تومان/گیگ)</b>"
+        if (ct.allow_custom_gb and ct.price_per_gb > 0)
+        else "\n✏️ فروش گیگی داینامیک کنار بسته‌ها: <b>غیرفعال</b> (از بخش «هزینه / حذف خودکار» فعال کنید)"
+    )
     await safe_edit_message(
         query,
-        text=f"📦 <b>بسته‌های «{ct.name}»:</b>\nروی بسته بزنید تا فعال/غیرفعال شود:",
+        text=(
+            f"📦 <b>بسته‌های «{ct.name}»:</b>{dyn_note}\n\n"
+            "روی هر بسته کلیک کنید تا اطلاعات کامل آن نمایش داده شود و بتوانید آن را ویرایش یا حذف کنید:"
+        ),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
     )
     await query.answer()
 
 
+async def _render_pkg_view(
+    target: CallbackQuery | Message, pkg_id: int, db_manager: DatabaseManager
+) -> bool:
+    async with db_manager.session() as session:
+        pkg = await PackageRepository(session).get_by_id(pkg_id)
+        if not pkg:
+            return False
+        ct = await ConfigTypeRepository(session).get_by_id(pkg.config_type_id)
+
+    ct_name = ct.name if ct else f"#{pkg.config_type_id}"
+    vol_txt = format_vol_short(pkg.volume_gb, lang="fa")
+    lim_txt = (
+        f"{to_persian_digits(pkg.limit_ip)} کاربر هم‌زمان" if pkg.limit_ip > 0 else "نامحدود (۰)"
+    )
+    st_txt = "🟢 فعال" if pkg.is_active else "⚫ غیرفعال"
+    text = (
+        f"📦 <b>اطلاعات بسته: {pkg.name}</b>\n\n"
+        f"🧩 نوع کانفیگ: <b>{ct_name}</b>\n"
+        f"📊 وضعیت: <b>{st_txt}</b>\n"
+        f"💾 حجم: <b>{vol_txt}</b>\n"
+        f"⏳ مدت اعتبار: <b>{to_persian_digits(pkg.duration_days)} روز</b>\n"
+        f"👥 محدودیت کاربر: <b>{lim_txt}</b>\n"
+        f"💵 قیمت: <b>{to_persian_digits(f'{pkg.price_toman:,}')} تومان</b>\n\n"
+        "برای تغییر هر فیلد روی دکمهٔ مربوطه کلیک کنید:"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✏️ تغییر نام", callback_data=f"adm:pkg_edit:{pkg.id}:name"
+                ),
+                InlineKeyboardButton(
+                    text="💾 تغییر حجم", callback_data=f"adm:pkg_edit:{pkg.id}:vol"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⏳ تغییر مدت (روز)", callback_data=f"adm:pkg_edit:{pkg.id}:days"
+                ),
+                InlineKeyboardButton(
+                    text="👥 تغییر تعداد کاربر", callback_data=f"adm:pkg_edit:{pkg.id}:limit_ip"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="💵 تغییر قیمت (تومان)", callback_data=f"adm:pkg_edit:{pkg.id}:price"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⏸ غیرفعال کردن" if pkg.is_active else "▶️ فعال کردن",
+                    callback_data=f"adm:pkg_tog:{pkg.id}",
+                ),
+                InlineKeyboardButton(text="🗑 حذف بسته", callback_data=f"adm:pkg_del_ask:{pkg.id}"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=texts_fa.BTN_BACK, callback_data=f"adm:ct_pkgs:{pkg.config_type_id}"
+                )
+            ],
+        ]
+    )
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=text, reply_markup=kb)
+    else:
+        await target.answer(text=text, reply_markup=kb, parse_mode="HTML")
+    return True
+
+
+@router.callback_query(F.data.startswith("adm:pkg_view:"))
+async def cb_pkg_view(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    await state.clear()
+    pkg_id = int(query.data.split(":")[2])
+    ok = await _render_pkg_view(query, pkg_id, db_manager)
+    if not ok:
+        await query.answer("⚠️ بسته یافت نشد.", show_alert=True)
+        return
+    await query.answer()
+
+
 @router.callback_query(F.data.startswith("adm:pkg_tog:"))
 async def cb_pkg_toggle(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
-    parts = query.data.split(":")
-    pkg_id, ct_id = int(parts[2]), int(parts[3])
+    pkg_id = int(query.data.split(":")[2])
     async with db_manager.session() as session:
         await PackageRepository(session).toggle_active(pkg_id)
-    query.data = f"adm:ct_pkgs:{ct_id}"
-    await cb_ct_packages_list(query, state, db_manager)
+    await _render_pkg_view(query, pkg_id, db_manager)
+    await query.answer("✅ وضعیت بسته تغییر کرد.")
 
 
-@router.callback_query(F.data.startswith("adm:pkg_del:"))
-async def cb_pkg_delete(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+_PKG_EDIT_PROMPTS = {
+    "name": "✏️ نام جدید بسته را وارد کنید:",
+    "vol": "💾 حجم جدید بسته به گیگابایت را وارد کنید (<code>0</code> = نامحدود):",
+    "days": "⏳ مدت اعتبار جدید بسته به روز را وارد کنید (مثلاً <code>30</code>):",
+    "limit_ip": "👥 محدودیت کاربر هم‌زمان جدید را وارد کنید (<code>0</code> = نامحدود):",
+    "price": "💵 قیمت جدید بسته به تومان را وارد کنید (مثلاً <code>250000</code>):",
+}
+
+
+@router.callback_query(F.data.startswith("adm:pkg_edit:"))
+async def cb_pkg_edit_start(query: CallbackQuery, state: FSMContext):
+    parts = query.data.split(":")
+    pkg_id, field = int(parts[2]), parts[3]
+    prompt = _PKG_EDIT_PROMPTS.get(field)
+    if not prompt:
+        await query.answer("⚠️ فیلد نامعتبر است.", show_alert=True)
+        return
+    await state.set_state(AdminStoreSG.pkg_edit_val)
+    await state.update_data(edit_pkg_id=pkg_id, edit_pkg_field=field)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data=f"adm:pkg_view:{pkg_id}")]
+        ]
+    )
+    await safe_edit_message(query, text=prompt, reply_markup=kb)
+    await query.answer()
+
+
+@router.message(AdminStoreSG.pkg_edit_val)
+async def msg_pkg_edit_val(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    data = await state.get_data()
+    pkg_id = int(data["edit_pkg_id"])
+    field = str(data["edit_pkg_field"])
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    kwargs: dict = {}
+    if field == "name":
+        if len(raw) < 2:
+            await message.answer("⚠️ نام بسته باید حداقل ۲ کاراکتر باشد.")
+            return
+        kwargs["name"] = (message.text or "").strip()
+    elif field == "vol":
+        try:
+            v = float(raw)
+            if v < 0:
+                raise ValueError()
+        except ValueError:
+            await message.answer("⚠️ عدد نامنفی وارد کنید (0 = نامحدود).")
+            return
+        kwargs["volume_gb"] = v
+    elif field == "days":
+        if not raw.isdigit() or int(raw) <= 0:
+            await message.answer("⚠️ عدد صحیح بزرگ‌تر از صفر وارد کنید.")
+            return
+        kwargs["duration_days"] = int(raw)
+    elif field == "limit_ip":
+        if not raw.isdigit():
+            await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید.")
+            return
+        kwargs["limit_ip"] = int(raw)
+    elif field == "price":
+        clean = raw.replace(",", "")
+        if not clean.isdigit():
+            await message.answer("⚠️ مبلغ صحیح به تومان وارد کنید.")
+            return
+        kwargs["price_toman"] = int(clean)
+
+    await state.clear()
+    async with db_manager.session() as session:
+        await PackageRepository(session).update(pkg_id, **kwargs)
+    await message.answer("✅ تغییر ذخیره شد.")
+    await _render_pkg_view(message, pkg_id, db_manager)
+
+
+@router.callback_query(F.data.startswith("adm:pkg_del_ask:"))
+async def cb_pkg_delete_ask(query: CallbackQuery, db_manager: DatabaseManager):
+    pkg_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        pkg = await PackageRepository(session).get_by_id(pkg_id)
+    if not pkg:
+        await query.answer("⚠️ بسته یافت نشد.", show_alert=True)
+        return
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ بله، حذف شود",
+                    callback_data=f"adm:pkg_del_ok:{pkg.id}:{pkg.config_type_id}",
+                ),
+                InlineKeyboardButton(
+                    text=texts_fa.BTN_CANCEL, callback_data=f"adm:pkg_view:{pkg.id}"
+                ),
+            ]
+        ]
+    )
+    await safe_edit_message(
+        query,
+        text=f"⚠️ آیا مطمئن هستید می‌خواهید بسته <b>«{pkg.name}»</b> را حذف کنید؟",
+        reply_markup=kb,
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:pkg_del_ok:"))
+async def cb_pkg_delete_ok(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
     parts = query.data.split(":")
     pkg_id, ct_id = int(parts[2]), int(parts[3])
     async with db_manager.session() as session:
@@ -876,6 +1099,7 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
     await state.clear()
     async with db_manager.session() as session:
         s = await BotSettingsRepository(session).get()
+        req_chs = await RequiredChannelRepository(session).list_all(active_only=False)
 
     scope_fa = (
         "مستقل به ازای هر نوع کانفیگ"
@@ -888,12 +1112,18 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
         if s.anti_spam_enabled
         else "🔴 غیرفعال"
     )
+    fjoin_fa = (
+        f"🟢 فعال ({len(req_chs)} کانال/گروه)"
+        if s.force_join_enabled
+        else f"🔴 غیرفعال ({len(req_chs)} کانال/گروه)"
+    )
 
     text = (
         "⚙️ <b>تنظیمات ربات، پرداخت و تست</b>\n\n"
         f"💳 شماره کارت: <code>{s.card_number or 'تنظیم نشده'}</code> ({s.card_holder_name or '-'})\n"
         f"📢 کانال رسید پرداخت: <code>{s.receipt_channel_id or 'تنظیم نشده'}</code>\n"
-        f"💬 آیدی پشتیبانی: {s.support_contacts or 'پیش‌فرض (آیدی ادمین)'}\n"
+        f"💬 ادمین پشتیبانی (تماس با ادمین): {s.support_contacts or 'تنظیم نشده (آیدی ادمین مدیریت مخفی است)'}\n"
+        f"📣 عضویت اجباری کانال/گروه: <b>{fjoin_fa}</b>\n"
         f"🧪 محدودیت تست: <b>{scope_fa}</b> | بازه: <b>{cd_fa}</b>\n"
         f"🛡 ضداسپم: <b>{antispam_fa}</b>"
     )
@@ -904,9 +1134,12 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
                 InlineKeyboardButton(text="📢 کانال رسیدها", callback_data="adm:set_channel"),
             ],
             [
-                InlineKeyboardButton(text="💬 آیدی پشتیبانی", callback_data="adm:set_support"),
+                InlineKeyboardButton(
+                    text="💬 تنظیم ادمین پشتیبانی", callback_data="adm:set_support"
+                ),
                 InlineKeyboardButton(text="👋 پیام خوش‌آمدگویی", callback_data="adm:set_welcome"),
             ],
+            [InlineKeyboardButton(text="📣 عضویت اجباری کانال/گروه", callback_data="adm:fjoin")],
             [
                 InlineKeyboardButton(
                     text="🧪 محدودیت تست (مستقل/مشترک و دوره)",
@@ -927,6 +1160,131 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
     )
     await safe_edit_message(query, text=text, reply_markup=kb)
     await query.answer()
+
+
+@router.callback_query(F.data == "adm:fjoin")
+async def cb_force_join_menu(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    await state.clear()
+    async with db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+        chs = await RequiredChannelRepository(session).list_all(active_only=False)
+
+    st_txt = "🟢 فعال" if s.force_join_enabled else "🔴 غیرفعال"
+    lines = [
+        "📣 <b>تنظیمات عضویت اجباری کانال / گروه</b>\n",
+        f"📊 وضعیت فعلی: <b>{st_txt}</b>",
+        "<i>کاربران عادی پیش از استفاده از ربات باید عضو تمام کانال‌ها/گروه‌های زیر باشند (ادمین‌ها معاف‌اند).</i>",
+    ]
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text="🔴 غیرفعال کردن عضویت اجباری"
+                if s.force_join_enabled
+                else "🟢 فعال کردن عضویت اجباری",
+                callback_data="adm:fjoin_tog",
+            )
+        ]
+    ]
+    if chs:
+        lines.append("\n📋 <b>کانال‌ها و گروه‌های ثبت‌شده:</b>")
+        for ch in chs:
+            u = f" (@{ch.username})" if ch.username else ""
+            lines.append(f"• <b>{ch.title}</b>{u} [<code>{ch.chat_id}</code>]")
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"🗑 حذف {ch.title}", callback_data=f"adm:fjoin_del:{ch.id}"
+                    )
+                ]
+            )
+    rows.append(
+        [InlineKeyboardButton(text="➕ افزودن کانال / گروه", callback_data="adm:fjoin_add")]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:store_settings"),
+            InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
+        ]
+    )
+    await safe_edit_message(
+        query, text="\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data == "adm:fjoin_tog")
+async def cb_force_join_toggle(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    async with db_manager.session() as session:
+        repo = BotSettingsRepository(session)
+        s = await repo.get()
+        await repo.update(force_join_enabled=not s.force_join_enabled)
+    await cb_force_join_menu(query, state, db_manager)
+
+
+@router.callback_query(F.data.startswith("adm:fjoin_del:"))
+async def cb_force_join_del(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    row_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        await RequiredChannelRepository(session).delete(row_id)
+    await query.answer("🗑 کانال/گروه حذف شد.")
+    await cb_force_join_menu(query, state, db_manager)
+
+
+@router.callback_query(F.data == "adm:fjoin_add")
+async def cb_force_join_add_start(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminStoreSG.fjoin_add_chat)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:fjoin")]
+        ]
+    )
+    await safe_edit_message(
+        query,
+        text=(
+            "➕ <b>افزودن کانال یا گروه برای عضویت اجباری</b>\n\n"
+            "آیدی (<code>@ChannelUsername</code>)، آیدی عددی (<code>-100...</code>) یا یک پیام فورواردشده از کانال/گروه را ارسال کنید:\n\n"
+            "<i>⚠️ ربات ابتدا بررسی می‌کند که خودش در کانال ادمین (یا در گروه عضو) باشد؛ اگر عضو نباشد خطا می‌دهد تا اول عضو کنید.</i>"
+        ),
+        reply_markup=kb,
+    )
+    await query.answer()
+
+
+@router.message(AdminStoreSG.fjoin_add_chat)
+async def msg_force_join_add_chat(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    chat_ident: int | str | None = None
+    if message.forward_from_chat:
+        chat_ident = message.forward_from_chat.id
+    elif message.text:
+        chat_ident = parse_chat_identifier(message.text)
+
+    if chat_ident is None:
+        await message.answer(
+            "⚠️ شناسه معتبر نیست! لطفاً <code>@username</code>، آیدی عددی <code>-100...</code> یا پیام فورواردشده ارسال کنید.",
+            parse_mode="HTML",
+        )
+        return
+
+    ok, info, err = await verify_bot_in_chat(message.bot, chat_ident)
+    if not ok or not info:
+        await message.answer(err, parse_mode="HTML")
+        return
+
+    await state.clear()
+    async with db_manager.session() as session:
+        await RequiredChannelRepository(session).upsert(
+            chat_id=info["chat_id"],
+            title=info["title"],
+            username=info["username"],
+            invite_link=info["invite_link"],
+        )
+    await message.answer(
+        f"✅ کانال/گروه <b>{info['title']}</b> (<code>{info['chat_id']}</code>) تأیید و به لیست عضویت اجباری اضافه شد!",
+        reply_markup=_back_to_admin_kb("adm:fjoin"),
+        parse_mode="HTML",
+    )
 
 
 _ANTISPAM_STATE_FIELDS = {
@@ -1304,6 +1662,12 @@ async def cb_discounts_menu(query: CallbackQuery, state: FSMContext, db_manager:
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="➕ ساخت کد تخفیف / هدیه جدید", callback_data="adm:dc_add")],
+            [
+                InlineKeyboardButton(
+                    text="🎯 کمپین‌ها و ایونت‌های تخفیف (کانال، دعوت، خرید مکرر، شارژ)",
+                    callback_data="adm:campaigns",
+                )
+            ],
             *code_buttons,
             [
                 InlineKeyboardButton(
@@ -1343,12 +1707,18 @@ async def cb_dc_view(query: CallbackQuery, db_manager: DatabaseManager):
                 if cust
                 else f"<code>{dc.owner_tg_id}</code>"
             )
+        pkg_scope_txt = "همه بسته‌ها"
+        p_ids = parse_allowed_package_ids(dc.allowed_package_ids)
+        if p_ids:
+            pkgs = await PackageRepository(session).get_by_ids(p_ids)
+            pkg_scope_txt = "، ".join(p.name for p in pkgs) if pkgs else dc.allowed_package_ids
 
     lbl = format_discount_label(dc.discount_type, dc.value, ct_name)
     exp_txt = format_jalali_date(dc.valid_until) if dc.valid_until else "بدون محدودیت زمان"
     text = (
         f"🎟 <b>جزئیات کد <code>{dc.code}</code></b>\n\n"
         f"📌 نوع و مقدار: <b>{lbl}</b>\n"
+        f"📦 بسته‌های مجاز: <b>{pkg_scope_txt}</b>\n"
         f"👤 کاربر مجاز: {owner_txt}\n"
         f"⏳ انقضا: <b>{exp_txt}</b>\n"
         f"👥 ظرفیت مصرف: <b>{dc.used_count} / {dc.max_uses}</b>\n"
@@ -1612,10 +1982,93 @@ async def msg_dc_val(message: Message, state: FSMContext, db_manager: DatabaseMa
     await _ask_dc_config_type(message, state, db_manager, required=False)
 
 
+async def _render_dc_packages_picker(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager, ct_id: int
+) -> None:
+    data = await state.get_data()
+    selected: list[int] = list(data.get("dc_pkg_sel", []))
+    async with db_manager.session() as session:
+        pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=False)
+    rows: list[list[InlineKeyboardButton]] = []
+    for p in pkgs:
+        mark = "✅" if p.id in selected else "⬜"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"\u200f{mark} {p.name} ({to_persian_digits(f'{p.price_toman:,}')} ت)",
+                    callback_data=f"dc_pkg_tog:{p.id}",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text="🌐 همه بسته‌های این نوع", callback_data="dc_pkg_all")])
+    if selected:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✅ تأیید ({len(selected)} بسته انتخاب‌شده)",
+                    callback_data="dc_pkg_done",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")])
+    await state.set_state(AdminStoreSG.dc_packages)
+    await safe_edit_message(
+        query,
+        text=(
+            "📦 <b>انتخاب بسته‌های مشمول این کد:</b>\n\n"
+            "بسته‌هایی که می‌خواهید این کد روی آن‌ها معتبر باشد را تیک بزنید "
+            "(کاربر صرفاً یک‌بار می‌تواند یکی از همین بسته‌ها را با این کد بگیرد):"
+        ),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
 @router.callback_query(AdminStoreSG.dc_config_type, F.data.startswith("dc_ct:"))
-async def cb_dc_config_type(query: CallbackQuery, state: FSMContext):
+async def cb_dc_config_type(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
     ct_id = int(query.data.split(":")[1])
-    await state.update_data(dc_config_type_id=ct_id if ct_id > 0 else None)
+    await state.update_data(
+        dc_config_type_id=ct_id if ct_id > 0 else None,
+        dc_pkg_sel=[],
+        dc_allowed_pkg_ids=None,
+    )
+    if ct_id > 0:
+        async with db_manager.session() as session:
+            pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=False)
+        if pkgs:
+            await _render_dc_packages_picker(query, state, db_manager, ct_id)
+            await query.answer()
+            return
+    await _ask_dc_target_client(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_packages, F.data.startswith("dc_pkg_tog:"))
+async def cb_dc_pkg_toggle(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    pkg_id = int(query.data.split(":")[1])
+    data = await state.get_data()
+    sel: list[int] = list(data.get("dc_pkg_sel", []))
+    if pkg_id in sel:
+        sel.remove(pkg_id)
+    else:
+        sel.append(pkg_id)
+    await state.update_data(dc_pkg_sel=sel)
+    await _render_dc_packages_picker(query, state, db_manager, int(data["dc_config_type_id"]))
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_packages, F.data == "dc_pkg_all")
+async def cb_dc_pkg_all(query: CallbackQuery, state: FSMContext):
+    await state.update_data(dc_allowed_pkg_ids=None)
+    await _ask_dc_target_client(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_packages, F.data == "dc_pkg_done")
+async def cb_dc_pkg_done(query: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    sel = [int(x) for x in data.get("dc_pkg_sel", [])]
+    allowed_str = ",".join(str(x) for x in sel) if sel else None
+    await state.update_data(dc_allowed_pkg_ids=allowed_str)
     await _ask_dc_target_client(query, state)
     await query.answer()
 
@@ -1779,6 +2232,7 @@ async def cb_dc_finalize(
         max_uses=int(data["dc_max_uses"]),
         owner_tg_id=data.get("dc_owner"),
         target_config_type_id=data.get("dc_config_type_id"),
+        allowed_package_ids=data.get("dc_allowed_pkg_ids"),
         is_first_purchase_only=fp_only,
     )
     await safe_edit_message(
@@ -2097,3 +2551,584 @@ async def cb_send_finance_or_sales_excel(
     )
     if query.message:
         await query.message.answer_document(doc, caption=caption, parse_mode="HTML")
+
+
+_CAMPAIGN_TYPE_LABELS = {
+    CampaignType.BOT_REFERRAL.value: "🤖 دعوت به ربات تلگرام",
+    CampaignType.CHANNEL_JOIN.value: "📢 عضویت در کانال(ها)",
+    CampaignType.CHANNEL_REFERRAL.value: "📣 عضو آوردن برای کانال(ها)",
+    CampaignType.TIME_EVENT.value: "⏰ ایونت زمان‌دار",
+    CampaignType.REPEAT_PURCHASE.value: "🛒 خرید مکرر",
+    CampaignType.REFERRAL_FIRST_TOPUP.value: "💳 اولین شارژ تاییدشده زیرمجموعه",
+}
+
+
+@router.callback_query(F.data == "adm:campaigns")
+async def cb_campaigns_menu(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    await state.clear()
+    async with db_manager.session() as session:
+        camps = await CampaignRepository(session).list_all(active_only=False)
+        ct_map = {ct.id: ct.name for ct in await ConfigTypeRepository(session).list_all()}
+
+    lines = [
+        "🎯 <b>مدیریت کمپین‌ها و ایونت‌های تخفیف</b>\n",
+        "انواع مدل‌ها: دعوت به ربات، عضویت در کانال‌ها، عضو آوردن برای کانال‌ها، ایونت زمان‌دار، خرید مکرر و اولین شارژ تاییدشده زیرمجموعه.",
+    ]
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text="➕ ساخت کمپین / ایونت جدید", callback_data="adm:camp_add")]
+    ]
+    if camps:
+        lines.append("\n📋 <b>کمپین‌های ثبت‌شده:</b>")
+        for c in camps[:15]:
+            st = "🟢" if c.is_active else "⚫"
+            t_lbl = _CAMPAIGN_TYPE_LABELS.get(c.campaign_type, c.campaign_type)
+            ct_name = ct_map.get(c.reward_config_type_id) if c.reward_config_type_id else None
+            r_lbl = format_discount_label(c.reward_discount_type, c.reward_value, ct_name)
+            lines.append(f"• {st} <b>{c.name}</b> ({t_lbl}) ← {r_lbl}")
+            rows.append(
+                [InlineKeyboardButton(text=f"{st} {c.name}", callback_data=f"adm:camp_view:{c.id}")]
+            )
+    rows.append(
+        [
+            InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:discounts"),
+            InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
+        ]
+    )
+    await safe_edit_message(
+        query, text="\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:camp_view:"))
+async def cb_campaign_view(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    await state.clear()
+    camp_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        camp = await CampaignRepository(session).get_by_id(camp_id)
+        if not camp:
+            await query.answer("⚠️ کمپین یافت نشد.", show_alert=True)
+            return
+        ct_name = None
+        if camp.reward_config_type_id:
+            ct = await ConfigTypeRepository(session).get_by_id(camp.reward_config_type_id)
+            ct_name = ct.name if ct else f"#{camp.reward_config_type_id}"
+        pkg_names = "همه بسته‌ها"
+        p_ids = parse_allowed_package_ids(camp.reward_allowed_package_ids)
+        if p_ids:
+            pkgs = await PackageRepository(session).get_by_ids(p_ids)
+            pkg_names = "، ".join(p.name for p in pkgs) if pkgs else camp.reward_allowed_package_ids
+
+    t_lbl = _CAMPAIGN_TYPE_LABELS.get(camp.campaign_type, camp.campaign_type)
+    r_lbl = format_discount_label(camp.reward_discount_type, camp.reward_value, ct_name)
+    chs = parse_channels_json(camp.channels_json)
+    ch_line = (
+        f"\n📢 کانال‌های هدف ({len(chs)}): "
+        + "، ".join(c.get("title", str(c["chat_id"])) for c in chs)
+        if chs
+        else ""
+    )
+    end_line = (
+        f"\n⏰ پایان ایونت: <b>{format_jalali_date(camp.ends_at)}</b>" if camp.ends_at else ""
+    )
+    min_line = (
+        f"\n💰 حداقل مبلغ تراکنش: <b>{camp.min_amount_toman:,} تومان</b>"
+        if camp.min_amount_toman > 0
+        else ""
+    )
+    text = (
+        f"🎯 <b>کمپین: {camp.name}</b>\n\n"
+        f"📌 نوع: <b>{t_lbl}</b>\n"
+        f"📊 وضعیت: <b>{'🟢 فعال' if camp.is_active else '⚫ غیرفعال'}</b>\n"
+        f"🔢 حد نصاب: <b>{camp.threshold}</b>{min_line}{ch_line}{end_line}\n"
+        f"🎁 جایزه: <b>{r_lbl}</b>\n"
+        f"📦 بسته‌های مشمول: <b>{pkg_names}</b>\n"
+        f"⏳ اعتبار کد جایزه: <b>{f'{camp.reward_valid_hours} ساعت' if camp.reward_valid_hours > 0 else 'نامحدود'}</b>\n"
+        f"🔒 قفل تا مصرف جایزه قبلی: <b>{'فعال' if camp.lock_until_used else 'غیرفعال'}</b>"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="⏸ غیرفعال کردن" if camp.is_active else "▶️ فعال کردن",
+                    callback_data=f"adm:camp_tog:{camp.id}",
+                ),
+                InlineKeyboardButton(text="🗑 حذف کمپین", callback_data=f"adm:camp_del:{camp.id}"),
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:campaigns")],
+        ]
+    )
+    await safe_edit_message(query, text=text, reply_markup=kb)
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:camp_tog:"))
+async def cb_campaign_toggle(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    camp_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        await CampaignRepository(session).toggle_active(camp_id)
+    query.data = f"adm:camp_view:{camp_id}"
+    await cb_campaign_view(query, state, db_manager)
+
+
+@router.callback_query(F.data.startswith("adm:camp_del:"))
+async def cb_campaign_delete(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    camp_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        await CampaignRepository(session).delete(camp_id)
+    await query.answer("🗑 کمپین حذف شد.")
+    await cb_campaigns_menu(query, state, db_manager)
+
+
+@router.callback_query(F.data == "adm:camp_add")
+async def cb_camp_add_start(query: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await state.set_state(AdminStoreSG.camp_type)
+    rows = [
+        [InlineKeyboardButton(text=lbl, callback_data=f"camp_t:{ctype}")]
+        for ctype, lbl in _CAMPAIGN_TYPE_LABELS.items()
+    ]
+    rows.append([InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")])
+    await safe_edit_message(
+        query,
+        text="🎯 <b>ساخت کمپین / ایونت جدید</b>\n\nمدل دریافت کد تخفیف را انتخاب کنید:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.camp_type, F.data.startswith("camp_t:"))
+async def cb_camp_pick_type(query: CallbackQuery, state: FSMContext):
+    ctype = query.data.split(":")[1]
+    await state.update_data(
+        camp_type=ctype,
+        camp_channels=[],
+        camp_threshold=1,
+        camp_min_amt=0,
+        camp_duration_hours=0,
+    )
+    await state.set_state(AdminStoreSG.camp_name)
+    await safe_edit_message(
+        query,
+        text="✏️ یک نام کوتاه برای این کمپین/ایونت وارد کنید (مثلاً <code>جشنواره کانال‌ها</code> یا <code>پاداش خرید پنجم</code>):",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")]
+            ]
+        ),
+    )
+    await query.answer()
+
+
+async def _camp_ask_reward_type(target: CallbackQuery | Message, state: FSMContext):
+    await state.set_state(AdminStoreSG.camp_rtype)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="📊 درصدی (%)", callback_data="camp_rt:percent"),
+                InlineKeyboardButton(text="💵 مبلغ ثابت (تومان)", callback_data="camp_rt:fixed"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🎁 رایگان شدن یک نوع کانفیگ خاص", callback_data="camp_rt:free_config"
+                )
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")],
+        ]
+    )
+    prompt = "🎁 <b>نوع کد تخفیف جایزه را انتخاب کنید:</b>"
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+async def _camp_next_after_channels_or_name(target: CallbackQuery | Message, state: FSMContext):
+    data = await state.get_data()
+    ctype = data["camp_type"]
+    if ctype in (
+        CampaignType.BOT_REFERRAL.value,
+        CampaignType.CHANNEL_REFERRAL.value,
+        CampaignType.REPEAT_PURCHASE.value,
+    ):
+        await state.set_state(AdminStoreSG.camp_threshold)
+        hint = (
+            "🛒 پس از چند <b>خرید پولی موفق</b> کد تخفیف جایزه داده شود؟ (مثلاً <code>4</code> برای تخفیف روی خرید پنجم):"
+            if ctype == CampaignType.REPEAT_PURCHASE.value
+            else "🔢 چند نفر دعوت موفق لازم است تا کد تخفیف صادر شود؟ (مثلاً <code>5</code>):"
+        )
+        if isinstance(target, CallbackQuery):
+            await safe_edit_message(target, text=hint, reply_markup=cancel_keyboard())
+        else:
+            await target.answer(hint, parse_mode="HTML", reply_markup=cancel_keyboard())
+        return
+    if ctype == CampaignType.REFERRAL_FIRST_TOPUP.value:
+        await state.set_state(AdminStoreSG.camp_min_amt)
+        hint = "💳 حداقل مبلغ <b>اولین رسید تاییدشدهٔ زیرمجموعه</b> (تومان) برای اعطای جایزه به معرف چقدر باشد؟ (<code>0</code> = هر مبلغی):"
+        if isinstance(target, CallbackQuery):
+            await safe_edit_message(target, text=hint, reply_markup=cancel_keyboard())
+        else:
+            await target.answer(hint, parse_mode="HTML", reply_markup=cancel_keyboard())
+        return
+    if ctype == CampaignType.TIME_EVENT.value:
+        await state.set_state(AdminStoreSG.camp_duration)
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="⏱ ۲۴ ساعت", callback_data="camp_dur:24h"),
+                    InlineKeyboardButton(text="📅 ۳ روز", callback_data="camp_dur:3d"),
+                ],
+                [
+                    InlineKeyboardButton(text="📅 ۷ روز", callback_data="camp_dur:7d"),
+                    InlineKeyboardButton(text="🗓 ۳۰ روز", callback_data="camp_dur:30d"),
+                ],
+                [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")],
+            ]
+        )
+        hint = "⏰ این ایونت تا چه زمانی فعال باشد؟ (از دکمه‌ها انتخاب کنید یا مثلاً <code>48h</code> / <code>5d</code> بفرستید):"
+        if isinstance(target, CallbackQuery):
+            await safe_edit_message(target, text=hint, reply_markup=kb)
+        else:
+            await target.answer(hint, parse_mode="HTML", reply_markup=kb)
+        return
+    await _camp_ask_reward_type(target, state)
+
+
+@router.message(AdminStoreSG.camp_name)
+async def msg_camp_name(message: Message, state: FSMContext):
+    name = (message.text or "").strip()
+    if len(name) < 2:
+        await message.answer("⚠️ نام کمپین باید حداقل ۲ کاراکتر باشد.")
+        return
+    await state.update_data(camp_name=name)
+    data = await state.get_data()
+    if data["camp_type"] in (
+        CampaignType.CHANNEL_JOIN.value,
+        CampaignType.CHANNEL_REFERRAL.value,
+    ):
+        await state.set_state(AdminStoreSG.camp_channels)
+        await message.answer(
+            "📢 <b>افزودن کانال(های) هدف:</b>\n\n"
+            "آیدی کانال (<code>@Channel</code>)، آیدی عددی (<code>-100...</code>) یا پیام فورواردشده از هر کانال را یکی‌یکی بفرستید "
+            "(مثلاً می‌توانید ۶ کانال اضافه کنید).\n"
+            "<i>⚠️ ربات ابتدا چک می‌کند در هر کانال ادمین/عضو باشد.</i>",
+            parse_mode="HTML",
+            reply_markup=cancel_keyboard(),
+        )
+        return
+    await _camp_next_after_channels_or_name(message, state)
+
+
+@router.message(AdminStoreSG.camp_channels)
+async def msg_camp_add_channel(message: Message, state: FSMContext):
+    chat_ident: int | str | None = None
+    if message.forward_from_chat:
+        chat_ident = message.forward_from_chat.id
+    elif message.text:
+        chat_ident = parse_chat_identifier(message.text)
+
+    if chat_ident is None:
+        await message.answer(
+            "⚠️ شناسه معتبر نیست! <code>@username</code>، آیدی <code>-100...</code> یا پیام فورواردشده بفرستید.",
+            parse_mode="HTML",
+        )
+        return
+
+    ok, info, err = await verify_bot_in_chat(message.bot, chat_ident)
+    if not ok or not info:
+        await message.answer(err, parse_mode="HTML")
+        return
+
+    data = await state.get_data()
+    chs: list[dict] = list(data.get("camp_channels", []))
+    if not any(c["chat_id"] == info["chat_id"] for c in chs):
+        chs.append(info)
+    await state.update_data(camp_channels=chs)
+
+    ch_list = "\n".join(f"• {c['title']} (<code>{c['chat_id']}</code>)" for c in chs)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"✅ اتمام انتخاب کانال‌ها ({len(chs)} مورد)", callback_data="camp_ch_done"
+                )
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")],
+        ]
+    )
+    await message.answer(
+        f"✅ کانال <b>{info['title']}</b> تأیید و اضافه شد!\n\n"
+        f"📋 کانال‌های انتخاب‌شده:\n{ch_list}\n\n"
+        "می‌توانید کانال بعدی را بفرستید یا دکمهٔ «اتمام انتخاب کانال‌ها» را بزنید:",
+        reply_markup=kb,
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(AdminStoreSG.camp_channels, F.data == "camp_ch_done")
+async def cb_camp_channels_done(query: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    if not data.get("camp_channels"):
+        await query.answer("⚠️ حداقل یک کانال اضافه کنید.", show_alert=True)
+        return
+    await _camp_next_after_channels_or_name(query, state)
+    await query.answer()
+
+
+@router.message(AdminStoreSG.camp_threshold)
+async def msg_camp_threshold(message: Message, state: FSMContext):
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit() or int(raw) <= 0:
+        await message.answer("⚠️ عدد صحیح بزرگ‌تر از صفر وارد کنید.")
+        return
+    await state.update_data(camp_threshold=int(raw))
+    data = await state.get_data()
+    if data["camp_type"] == CampaignType.REPEAT_PURCHASE.value:
+        await state.set_state(AdminStoreSG.camp_min_amt)
+        await message.answer(
+            "💵 حداقل مبلغ هر خرید (تومان) برای شمارش چقدر باشد؟ (<code>0</code> = هر خرید پولی غیررایگان):",
+            parse_mode="HTML",
+        )
+        return
+    await _camp_ask_reward_type(message, state)
+
+
+@router.message(AdminStoreSG.camp_min_amt)
+async def msg_camp_min_amt(message: Message, state: FSMContext):
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit():
+        await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید.")
+        return
+    await state.update_data(camp_min_amt=int(raw))
+    await _camp_ask_reward_type(message, state)
+
+
+@router.callback_query(AdminStoreSG.camp_duration, F.data.startswith("camp_dur:"))
+async def cb_camp_duration(query: CallbackQuery, state: FSMContext):
+    hours = _parse_duration_hours(query.data.split(":")[1]) or 24
+    await state.update_data(camp_duration_hours=hours)
+    await _camp_ask_reward_type(query, state)
+    await query.answer()
+
+
+@router.message(AdminStoreSG.camp_duration)
+async def msg_camp_duration(message: Message, state: FSMContext):
+    hours = _parse_duration_hours(message.text or "")
+    if hours is None or hours <= 0:
+        await message.answer("⚠️ فرمت نامعتبر! مثلاً <code>24h</code> یا <code>7d</code> بزنید.")
+        return
+    await state.update_data(camp_duration_hours=hours)
+    await _camp_ask_reward_type(message, state)
+
+
+async def _camp_ask_reward_ct(
+    target: CallbackQuery | Message, state: FSMContext, db_manager: DatabaseManager, required: bool
+):
+    async with db_manager.session() as session:
+        cts = await ConfigTypeRepository(session).list_all(active_only=False)
+    rows: list[list[InlineKeyboardButton]] = []
+    if not required or not cts:
+        rows.append([InlineKeyboardButton(text="🌐 همه انواع کانفیگ", callback_data="camp_rct:0")])
+    for ct in cts:
+        rows.append([InlineKeyboardButton(text=f"🧩 {ct.name}", callback_data=f"camp_rct:{ct.id}")])
+    rows.append([InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")])
+    await state.set_state(AdminStoreSG.camp_rct)
+    prompt = "🧩 کد جایزه روی کدام <b>نوع کانفیگ</b> اعمال شود؟"
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+@router.callback_query(AdminStoreSG.camp_rtype, F.data.startswith("camp_rt:"))
+async def cb_camp_reward_type(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    rt = query.data.split(":")[1]
+    await state.update_data(camp_rtype=rt)
+    if rt == DiscountType.FREE_CONFIG.value:
+        await state.update_data(camp_rval=100)
+        await _camp_ask_reward_ct(query, state, db_manager, required=True)
+        await query.answer()
+        return
+    await state.set_state(AdminStoreSG.camp_rval)
+    msg = (
+        "📊 درصد تخفیف جایزه را وارد کنید (مثلاً <code>25</code>):"
+        if rt == DiscountType.PERCENT.value
+        else "💵 مبلغ ثابت تخفیف جایزه به تومان (مثلاً <code>50000</code>):"
+    )
+    await safe_edit_message(query, text=msg, reply_markup=cancel_keyboard())
+    await query.answer()
+
+
+@router.message(AdminStoreSG.camp_rval)
+async def msg_camp_reward_val(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit() or int(raw) <= 0:
+        await message.answer("⚠️ عدد صحیح مثبت وارد کنید.")
+        return
+    await state.update_data(camp_rval=int(raw))
+    await _camp_ask_reward_ct(message, state, db_manager, required=False)
+
+
+async def _camp_ask_reward_valid(target: CallbackQuery | Message, state: FSMContext):
+    await state.set_state(AdminStoreSG.camp_rvalid)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="♾ نامحدود", callback_data="camp_rv:0"),
+                InlineKeyboardButton(text="⏱ ۲۴ ساعت", callback_data="camp_rv:24"),
+            ],
+            [
+                InlineKeyboardButton(text="📅 ۷ روز", callback_data="camp_rv:168"),
+                InlineKeyboardButton(text="🗓 ۳۰ روز", callback_data="camp_rv:720"),
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")],
+        ]
+    )
+    prompt = "⏳ کد تخفیفی که به کاربر داده می‌شود تا چه مدت پس از صدور معتبر باشد؟"
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+async def _render_camp_pkgs_picker(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager, ct_id: int
+) -> None:
+    data = await state.get_data()
+    sel: list[int] = list(data.get("camp_rpkg_sel", []))
+    async with db_manager.session() as session:
+        pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=False)
+    rows: list[list[InlineKeyboardButton]] = []
+    for p in pkgs:
+        mark = "✅" if p.id in sel else "⬜"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"\u200f{mark} {p.name} ({to_persian_digits(f'{p.price_toman:,}')} ت)",
+                    callback_data=f"camp_rpkg_tog:{p.id}",
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="🌐 همه بسته‌های این نوع", callback_data="camp_rpkg_all")]
+    )
+    if sel:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✅ تأیید ({len(sel)} بسته انتخاب‌شده)",
+                    callback_data="camp_rpkg_done",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:campaigns")])
+    await state.set_state(AdminStoreSG.camp_rpkgs)
+    await safe_edit_message(
+        query,
+        text=(
+            "📦 <b>بسته‌های مشمول کد جایزه:</b>\n\n"
+            "مشخص کنید کدام بسته‌های این نوع کانفیگ شامل این جایزه می‌شوند "
+            "(کاربر صرفاً یک‌بار می‌تواند یکی از همین بسته‌ها را دریافت کند):"
+        ),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@router.callback_query(AdminStoreSG.camp_rct, F.data.startswith("camp_rct:"))
+async def cb_camp_reward_ct(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    ct_id = int(query.data.split(":")[1])
+    await state.update_data(
+        camp_rct_id=ct_id if ct_id > 0 else None,
+        camp_rpkg_sel=[],
+        camp_rpkg_ids=None,
+    )
+    if ct_id > 0:
+        async with db_manager.session() as session:
+            pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=False)
+        if pkgs:
+            await _render_camp_pkgs_picker(query, state, db_manager, ct_id)
+            await query.answer()
+            return
+    await _camp_ask_reward_valid(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.camp_rpkgs, F.data.startswith("camp_rpkg_tog:"))
+async def cb_camp_rpkg_toggle(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    pkg_id = int(query.data.split(":")[1])
+    data = await state.get_data()
+    sel: list[int] = list(data.get("camp_rpkg_sel", []))
+    if pkg_id in sel:
+        sel.remove(pkg_id)
+    else:
+        sel.append(pkg_id)
+    await state.update_data(camp_rpkg_sel=sel)
+    await _render_camp_pkgs_picker(query, state, db_manager, int(data["camp_rct_id"]))
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.camp_rpkgs, F.data == "camp_rpkg_all")
+async def cb_camp_rpkg_all(query: CallbackQuery, state: FSMContext):
+    await state.update_data(camp_rpkg_ids=None)
+    await _camp_ask_reward_valid(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.camp_rpkgs, F.data == "camp_rpkg_done")
+async def cb_camp_rpkg_done(query: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    sel = [int(x) for x in data.get("camp_rpkg_sel", [])]
+    await state.update_data(camp_rpkg_ids=",".join(str(x) for x in sel) if sel else None)
+    await _camp_ask_reward_valid(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.camp_rvalid, F.data.startswith("camp_rv:"))
+async def cb_camp_finalize(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    valid_hours = int(query.data.split(":")[1])
+    data = await state.get_data()
+    await state.clear()
+
+    now = datetime.now(timezone.utc)
+    dur_hours = int(data.get("camp_duration_hours", 0))
+    ends_at = now + timedelta(hours=dur_hours) if dur_hours > 0 else None
+    chs = data.get("camp_channels") or []
+
+    async with db_manager.session() as session:
+        camp = await CampaignRepository(session).create(
+            name=data["camp_name"],
+            campaign_type=data["camp_type"],
+            channels_json=json.dumps(chs, ensure_ascii=False) if chs else None,
+            threshold=int(data.get("camp_threshold", 1)),
+            min_amount_toman=int(data.get("camp_min_amt", 0)),
+            starts_at=now if ends_at else None,
+            ends_at=ends_at,
+            reward_discount_type=data["camp_rtype"],
+            reward_value=int(data["camp_rval"]),
+            reward_config_type_id=data.get("camp_rct_id"),
+            reward_allowed_package_ids=data.get("camp_rpkg_ids"),
+            reward_valid_hours=valid_hours,
+            lock_until_used=True,
+        )
+
+    await safe_edit_message(
+        query,
+        text=f"✅ کمپین <b>«{camp.name}»</b> با موفقیت ساخته و فعال شد!",
+        reply_markup=_back_to_admin_kb("adm:campaigns"),
+    )
+    await query.answer()

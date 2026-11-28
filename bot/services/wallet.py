@@ -36,9 +36,15 @@ def receipt_review_keyboard(receipt_id: int) -> InlineKeyboardMarkup:
 
 
 class WalletService:
-    def __init__(self, db_manager: DatabaseManager, bot: "Bot | None" = None):
+    def __init__(
+        self,
+        db_manager: DatabaseManager,
+        bot: "Bot | None" = None,
+        campaign_service=None,
+    ):
         self.db_manager = db_manager
         self.bot = bot
+        self.campaign_service = campaign_service
 
     async def get_card_info(self) -> tuple[str | None, str | None, int | None]:
 
@@ -176,6 +182,14 @@ class WalletService:
                     receipt.customer_tg_id,
                     e,
                 )
+
+        if self.campaign_service:
+            try:
+                await self.campaign_service.trigger_referral_first_topup(
+                    receipt.customer_tg_id, receipt.amount_toman
+                )
+            except Exception as e:
+                logger.warning("Campaign trigger_referral_first_topup failed: %s", e)
 
         return True, new_balance, receipt
 

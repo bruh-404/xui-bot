@@ -4,7 +4,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.db.models import BotUser, UserStatus
 from bot.ui import texts_fa
-from bot.ui.formatters import format_date_localized, to_persian_digits
+from bot.ui.formatters import format_date_localized, format_vol_short, rtl_join, to_persian_digits
 from bot.ui.i18n import LANG_LABELS, SUPPORTED_LANGS, section_label, tr
 
 
@@ -592,19 +592,37 @@ def buy_config_types_keyboard(config_types: list, lang: str = "fa") -> InlineKey
 
 def buy_packages_keyboard(config_type, packages: list, lang: str = "fa") -> InlineKeyboardMarkup:
     buttons = []
-    t_short = "T" if lang != "fa" else "ت"
     for pkg in packages:
-        vol_txt = tr(lang, "UNLIMITED_LABEL") if pkg.volume_gb <= 0 else f"{pkg.volume_gb:g} GB"
-        lim_txt = tr(lang, "LIMIT_IP_SHORT", n=pkg.limit_ip) if pkg.limit_ip > 0 else ""
-        days_txt = tr(lang, "DAYS_UNIT", days=pkg.duration_days)
-        label = f"📦 {pkg.name} ({vol_txt}{lim_txt} | {days_txt}) — {pkg.price_toman:,} {t_short}"
+        vol_txt = format_vol_short(pkg.volume_gb, lang=lang)
+        if pkg.limit_ip > 0:
+            lim_txt = (
+                f"{to_persian_digits(pkg.limit_ip)} کاربره"
+                if lang == "fa"
+                else f"{pkg.limit_ip} IP"
+            )
+        else:
+            lim_txt = ""
+        if lang == "fa":
+            days_txt = f"{to_persian_digits(pkg.duration_days)} روز"
+            price_txt = f"{to_persian_digits(f'{pkg.price_toman:,}')} ت"
+            meta = rtl_join([vol_txt, lim_txt, days_txt], lang=lang, sep=" • ")
+            label = f"\u200f📦 {pkg.name} ({meta}) — {price_txt}"
+        else:
+            days_txt = tr(lang, "DAYS_UNIT", days=pkg.duration_days)
+            meta = rtl_join([vol_txt, lim_txt, days_txt], lang=lang, sep=" • ")
+            label = f"📦 {pkg.name} ({meta}) — {pkg.price_toman:,} T"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"buy_pkg:{pkg.id}")])
 
     if config_type.allow_custom_gb and config_type.price_per_gb > 0:
+        if lang == "fa":
+            p_fa = to_persian_digits(f"{config_type.price_per_gb:,}")
+            custom_lbl = f"\u200f✏️ خرید حجم دلخواه (گیگی {p_fa} تومان)"
+        else:
+            custom_lbl = tr(lang, "CUSTOM_GB_BTN", price=config_type.price_per_gb)
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=tr(lang, "CUSTOM_GB_BTN", price=config_type.price_per_gb),
+                    text=custom_lbl,
                     callback_data=f"buy_custom:{config_type.id}",
                 )
             ]
@@ -661,11 +679,16 @@ def my_packages_keyboard(subs: list, lang: str = "fa") -> InlineKeyboardMarkup:
             if (getattr(s, "is_test", False) and lang != "fa")
             else (" [تست]" if getattr(s, "is_test", False) else "")
         )
-        vol_txt = "∞" if s.total_bytes == 0 else f"{s.total_bytes / (1024**3):.0f}G"
+        vol_txt = (
+            "∞"
+            if s.total_bytes == 0
+            else format_vol_short(round(s.total_bytes / (1024**3), 1), lang=lang)
+        )
+        prefix_mark = "\u200f" if lang == "fa" else ""
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f"{icon} {s.name}{tag} ({vol_txt})",
+                    text=f"{prefix_mark}{icon} {s.name}{tag} ({vol_txt})",
                     callback_data=f"mypkg:view:{s.id}",
                 )
             ]
@@ -701,15 +724,33 @@ def my_package_details_keyboard(bot_user_id: int, lang: str = "fa") -> InlineKey
 def test_config_types_keyboard(config_types: list, lang: str = "fa") -> InlineKeyboardMarkup:
     buttons = []
     for ct in config_types:
-        label = tr(
-            lang,
-            "TEST_PKG_BTN",
-            name=ct.name,
-            vol=ct.test_volume_gb,
-            hours=ct.test_duration_hours,
-        )
+        vol_txt = format_vol_short(ct.test_volume_gb, lang=lang)
+        if lang == "fa":
+            hours_txt = f"{to_persian_digits(ct.test_duration_hours)} ساعت"
+            meta = rtl_join([vol_txt, hours_txt], lang=lang, sep=" • ")
+            label = f"\u200f🧪 تست {ct.name} ({meta})"
+        else:
+            hours_txt = tr(lang, "HOURS_UNIT", hours=ct.test_duration_hours)
+            meta = rtl_join([vol_txt, hours_txt], lang=lang, sep=" • ")
+            prefix = "🧪 Trial" if lang == "en" else "🧪 Test"
+            label = f"{prefix} {ct.name} ({meta})"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"claim_test:{ct.id}")])
     buttons.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def force_join_keyboard(missing_chats: list[dict], lang: str = "fa") -> InlineKeyboardMarkup:
+    buttons: list[list[InlineKeyboardButton]] = []
+    for ch in missing_chats:
+        title = ch.get("title") or ch.get("username") or str(ch.get("chat_id", ""))
+        url = ch.get("invite_link")
+        if not url and ch.get("username"):
+            url = f"https://t.me/{str(ch['username']).lstrip('@')}"
+        if url:
+            buttons.append([InlineKeyboardButton(text=f"📢 {title}", url=url)])
+    buttons.append(
+        [InlineKeyboardButton(text=tr(lang, "BTN_FORCE_JOIN_CHECK"), callback_data="fjoin:check")]
+    )
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 

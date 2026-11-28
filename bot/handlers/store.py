@@ -3,17 +3,29 @@ import logging
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import BufferedInputFile, CallbackQuery, Message
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 
-from bot.db.models import Customer, ReferralMode
+from bot.db.models import CampaignType, Customer, ReferralMode
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import (
     BotSettingsRepository,
+    CampaignRepository,
     ConfigTypeRepository,
     CustomerRepository,
     PackageRepository,
 )
 from bot.handlers.middlewares import safe_edit_message
+from bot.services.campaigns import (
+    CampaignService,
+    is_campaign_within_schedule,
+    parse_channels_json,
+)
 from bot.services.discounts import DiscountService, format_discount_label
 from bot.services.store import StoreError, StoreService
 from bot.ui.formatters import (
@@ -89,6 +101,7 @@ async def _render_checkout_card(
         gross_price_toman=gross_price,
         discount_code=discount_code,
         config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
+        package_id=int(data["package_id"]) if data.get("package_id") is not None else None,
         lang=lang,
     )
 
@@ -305,6 +318,7 @@ async def msg_process_discount_code(
         message.from_user.id,
         gross_price,
         config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
+        package_id=int(data["package_id"]) if data.get("package_id") is not None else None,
         lang=lang,
     )
     if not ok:
@@ -586,6 +600,9 @@ async def cb_referral_info(
         settings = await BotSettingsRepository(session).get()
         total_invited = await cust_repo.count_referrals(customer.telegram_id)
         purchased_invited = await cust_repo.count_purchased_referrals(customer.telegram_id)
+        all_camps = await CampaignRepository(session).list_all(active_only=True)
+        active_camps = [c for c in all_camps if is_campaign_within_schedule(c)]
+        ct_map = {ct.id: ct.name for ct in await ConfigTypeRepository(session).list_all()}
 
     if settings.referral_enabled:
         reward_str = format_discount_label(
@@ -609,6 +626,31 @@ async def cb_referral_info(
     else:
         milestone = tr(lang, "REFERRAL_DISABLED")
 
+    camp_lines: list[str] = []
+    camp_buttons: list[list[InlineKeyboardButton]] = []
+    for c in active_camps:
+        ct_name = ct_map.get(c.reward_config_type_id) if c.reward_config_type_id else None
+        r_lbl = format_discount_label(c.reward_discount_type, c.reward_value, ct_name, lang=lang)
+        camp_lines.append(f"• <b>{c.name}</b> — {r_lbl}")
+        if c.campaign_type in (CampaignType.CHANNEL_JOIN.value, CampaignType.TIME_EVENT.value):
+            camp_buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text=tr(lang, "CAMP_CLAIM_BTN", name=c.name),
+                        callback_data=f"camp:claim:{c.id}",
+                    )
+                ]
+            )
+        elif c.campaign_type == CampaignType.CHANNEL_REFERRAL.value:
+            camp_buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text=tr(lang, "CAMP_CHECK_REF_BTN", name=c.name),
+                        callback_data=f"camp:check_ref:{c.id}",
+                    )
+                ]
+            )
+
     text = tr(
         lang,
         "REFERRAL_INFO",
@@ -617,7 +659,123 @@ async def cb_referral_info(
         milestone_section=milestone,
         ref_link=ref_link,
     )
-    await safe_edit_message(query, text=text, reply_markup=back_home_keyboard(lang=lang))
+    if camp_lines:
+        text += tr(lang, "CAMP_SECTION_HEADER") + "\n" + "\n".join(camp_lines)
+
+    camp_buttons.append(
+        [
+            InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="nav:menu"),
+            InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu"),
+        ]
+    )
+    await safe_edit_message(
+        query, text=text, reply_markup=InlineKeyboardMarkup(inline_keyboard=camp_buttons)
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("camp:claim:"))
+async def cb_campaign_claim(
+    query: CallbackQuery,
+    campaign_service: CampaignService | None = None,
+    lang: str = "fa",
+):
+    if not campaign_service:
+        await query.answer("⚠️ سرویس کمپین در دسترس نیست.", show_alert=True)
+        return
+    camp_id = int(query.data.split(":")[2])
+    ok, msg, _, missing = await campaign_service.claim_channel_join_or_event(
+        camp_id, query.from_user.id
+    )
+    if missing:
+        rows: list[list[InlineKeyboardButton]] = []
+        for ch in missing:
+            title = ch.get("title") or ch.get("username") or str(ch.get("chat_id"))
+            url = ch.get("invite_link") or (
+                f"https://t.me/{str(ch['username']).lstrip('@')}" if ch.get("username") else None
+            )
+            if url:
+                rows.append([InlineKeyboardButton(text=f"📢 {title}", url=url)])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_FORCE_JOIN_CHECK"), callback_data=f"camp:claim:{camp_id}"
+                )
+            ]
+        )
+        rows.append(
+            [InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:referral")]
+        )
+        await safe_edit_message(
+            query, text=msg, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+        )
+        await query.answer()
+        return
+
+    if ok:
+        await safe_edit_message(
+            query, text=msg, reply_markup=back_home_keyboard("cust:referral", lang=lang)
+        )
+        await query.answer()
+    else:
+        await query.answer(msg, show_alert=True)
+
+
+@router.callback_query(F.data.startswith("camp:check_ref:"))
+async def cb_campaign_check_channel_ref(
+    query: CallbackQuery,
+    db_manager: DatabaseManager,
+    campaign_service: CampaignService | None = None,
+    lang: str = "fa",
+):
+    if not campaign_service:
+        await query.answer("⚠️ سرویس کمپین در دسترس نیست.", show_alert=True)
+        return
+    camp_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        camp = await CampaignRepository(session).get_by_id(camp_id)
+    if not camp:
+        await query.answer("⚠️ کمپین یافت نشد.", show_alert=True)
+        return
+
+    progress, threshold, reward = await campaign_service.check_referrer_channel_invites(
+        query.from_user.id, camp_id
+    )
+    if reward:
+        await safe_edit_message(
+            query,
+            text=f"🎉 تبریک! حد نصاب کمپین «<b>{camp.name}</b>» تکمیل شد!\n\n🎟 کد تخفیف اختصاصی شما: <code>{reward.code}</code>",
+            reply_markup=back_home_keyboard("cust:referral", lang=lang),
+        )
+        await query.answer()
+        return
+
+    chats = parse_channels_json(camp.channels_json)
+    rows: list[list[InlineKeyboardButton]] = []
+    for ch in chats:
+        title = ch.get("title") or ch.get("username") or str(ch.get("chat_id"))
+        url = ch.get("invite_link") or (
+            f"https://t.me/{str(ch['username']).lstrip('@')}" if ch.get("username") else None
+        )
+        if url:
+            rows.append([InlineKeyboardButton(text=f"📢 {title}", url=url)])
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_REFRESH"), callback_data=f"camp:check_ref:{camp_id}"
+            )
+        ]
+    )
+    rows.append([InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:referral")])
+
+    info_msg = (
+        f"📣 <b>{camp.name}</b>\n\n"
+        f"{tr(lang, 'CAMP_REF_PROGRESS_ALERT', name=camp.name, progress=progress, threshold=threshold)}\n\n"
+        "دوستانی که با لینک دعوت شما وارد ربات شده‌اند باید عضو تمام کانال‌های زیر شوند:"
+    )
+    await safe_edit_message(
+        query, text=info_msg, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
     await query.answer()
 
 
@@ -625,15 +783,14 @@ async def cb_referral_info(
 async def cb_support_info(
     query: CallbackQuery,
     db_manager: DatabaseManager,
-    super_admin_id: int,
     lang: str = "fa",
 ):
     async with db_manager.session() as session:
         settings = await BotSettingsRepository(session).get()
-        contacts = settings.support_contacts.strip()
+        contacts = (settings.support_contacts or "").strip()
 
     if not contacts:
-        contacts = tr(lang, "DEFAULT_SUPPORT_CONTACT", admin_id=super_admin_id)
+        contacts = tr(lang, "SUPPORT_NOT_CONFIGURED")
 
     text = tr(lang, "SUPPORT_INFO", contacts=contacts)
     await safe_edit_message(query, text=text, reply_markup=back_home_keyboard(lang=lang))

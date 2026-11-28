@@ -24,6 +24,7 @@ from bot.handlers import (
 from bot.handlers.middlewares import AuthMiddleware
 from bot.panel.client import PanelClient
 from bot.services.billing import BillingService
+from bot.services.campaigns import CampaignService
 from bot.services.discounts import DiscountService
 from bot.services.enforcer import EnforcerService
 from bot.services.finance import FinanceService
@@ -128,12 +129,18 @@ async def main() -> None:
         archive_dir=settings.archive_dir,
     )
     discount_service = DiscountService(db_manager=db_manager, bot=bot)
-    wallet_service = WalletService(db_manager=db_manager, bot=bot)
+    campaign_service = CampaignService(
+        db_manager=db_manager, discount_service=discount_service, bot=bot
+    )
+    wallet_service = WalletService(
+        db_manager=db_manager, bot=bot, campaign_service=campaign_service
+    )
     store_service = StoreService(
         db_manager=db_manager,
         user_service=user_service,
         discount_service=discount_service,
         super_admin_id=settings.super_admin_id,
+        campaign_service=campaign_service,
     )
     finance_service = FinanceService(
         db_manager=db_manager,
@@ -165,6 +172,7 @@ async def main() -> None:
     dp["user_service"] = user_service
     dp["billing_service"] = billing_service
     dp["discount_service"] = discount_service
+    dp["campaign_service"] = campaign_service
     dp["wallet_service"] = wallet_service
     dp["store_service"] = store_service
     dp["finance_service"] = finance_service

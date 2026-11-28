@@ -133,7 +133,26 @@ def format_progress_bar(
 def format_toman_localized(amount: int, lang: str = "fa") -> str:
     if lang in ("en", "de"):
         return f"{amount:,} Toman"
-    return f"{amount:,} تومان"
+    return f"{to_persian_digits(f'{amount:,}')} تومان"
+
+
+def format_vol_short(gb: float, lang: str = "fa") -> str:
+    if gb <= 0:
+        if lang == "en":
+            return "Unlimited"
+        if lang == "de":
+            return "Unbegrenzt"
+        return "نامحدود"
+    if lang == "fa":
+        return f"{to_persian_digits(f'{gb:g}')} گیگ"
+    return f"{gb:g} GB"
+
+
+def rtl_join(parts: list[str], lang: str = "fa", sep: str = " • ") -> str:
+    clean = [p for p in parts if p]
+    if lang == "fa":
+        return "\u200f" + f"\u200f{sep}\u200f".join(clean)
+    return sep.join(clean)
 
 
 def split_long_message(text: str, max_length: int = 4000) -> list[str]:

@@ -35,16 +35,23 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 - Foto- oder Textbelege werden automatisch an einen Verifizierungskanal mit Inline-Buttons für `Accept` und `Reject` weitergeleitet.
 - Bereich `Meine Pakete` mit Restvolumen (oder Unbegrenzt-Status), Restlaufzeit, Subscription-Link, einzelnen Config-Links und QR-Codes.
 
-### 2. Dynamische Config-Typen, Tarife & Test-Accounts
-- Der Admin legt beliebige Config-Typen (z. B. Tunnel oder International) an, verknüpft `3x-ui`-Inbounds und erstellt feste Pakete (inkl. unbegrenztem Datenvolumen `totalGB = 0` mit `limitIp` und `limitHwid`) oder nutzungsbasierten GB-Kauf.
+### 2. Dynamische Config-Typen, Paket-Editor & Test-Accounts
+- Der Admin legt beliebige Config-Typen (z. B. Tunnel oder International) an, verknüpft `3x-ui`-Inbounds und zeigt **feste Pakete sowie nutzungsbasierten GB-Kauf gemeinsam** auf derselben Auswahlseite an (inkl. unbegrenztem Datenvolumen `totalGB = 0` mit `limitIp` und `limitHwid`).
+- RTL-sichere Paketdarstellung und interaktive **Paket-Detail- & Bearbeitungskarte** — ein Klick auf ein Paket öffnet alle Felder zum direkten Bearbeiten (Name, Volumen, Laufzeit, IP-Limit, Preis, Aktiv-Status) oder bestätigten Löschen.
 - Dediziertes Test-Account-System mit Auswahl einzelner Inbound-Teilmengen je Config-Typ, eigenem Volumen-, Zeit- und IP-Limit sowie globalem oder typabhängigem einmaligem/periodischem Cooldown.
 - Automatische Bereinigung abgelaufener Test-, Tunnel- und International-Accounts nach konfigurierbarer Aufbewahrungsfrist.
 
-### 3. Empfehlungsprogramm, Erweiterte Rabattcodes & Gratis-Geschenke
-- Einladungslinks mit Zählung geworbener Nutzer und Meilenstein-Belohnungen (inkl. optionaler Sperre bis zur Einlösung des aktuellen Codes).
-- **Erweiterte Rabatt- & Geschenkcodes:** Unterstützt **Prozent-Rabatte (`%`)**, **Festbeträge (Toman)** sowie **kostenlosen Einmalkauf für einen bestimmten Config-Typ** (z. B. 1 Gratis-Paket vom Typ *International* mit `0 Toman` Belastung).
-- **Flexible Regeln & Zielgruppen:** Konfigurierbares **Zeitlimit** (nach Stunden wie `6h` oder Tagen `1d`, `7d`, `30d` bzw. unbegrenzt), **maximale Nutzeranzahl**, Erstkauf-Beschränkung und **Zuweisung an einen bestimmten Client** (per Telegram-ID, `@username`, Panel-Clientname, weitergeleiteter Nachricht oder Liste der letzten Nutzer) inkl. Code-Umschaltung und Löschung.
-- Rundsendungen (`text`, `photo`, `video`, `document`) und konfigurierbarer Support-Kontakt.
+### 3. Pflichtbeitritt, Kampagnen & Paketgebundene Rabatte
+- **Pflichtmitgliedschaft für Kanäle/Gruppen:** Vom Admin umschaltbare Beitrittsprüfung für einen oder mehrere Telegram-Kanäle/-Gruppen. Vor dem Hinzufügen prüft der Bot automatisch per Telegram-API, ob er selbst Admin/Mitglied ist, und fordert andernfalls zuerst die Aufnahme an.
+- **Einheitliche Missbrauchssichere Belohnungskampagnen (6 Modelle):** Automatische Ausgabe von Prozent-, Festbetrags- oder paketgebundenen Gratis-Codes über:
+  1. **Bot-Einladungen** — neue Nutzer über Empfehlungslink.
+  2. **Kanal-Beitritt** — Live-Prüfung der Mitgliedschaft (einmalig pro Nutzer).
+  3. **Kanal-Empfehlungen** — geworbene Freunde müssen allen Zielkanälen (z. B. 6 Kanälen) beitreten.
+  4. **Zeitgesteuerte Events** — aktiv bis zu einem definierten Endzeitpunkt.
+  5. **Wiederholungskäufe** — z. B. Rabatt nach 4 bezahlten Käufen für den 5. Kauf (`0`-Toman-Gratisbestellungen und Tests zählen nicht).
+  6. **Erste bestätigte Aufladung eines Geworbenen** — Belohnung erst nach Admin-Freigabe des Zahlungsbelegs (atomar, Mindestbetrag, kein Selbst-Referral, eindeutiges Kredit-Ledger).
+- **Paketgebundene Rabatt- & Geschenkcodes:** Unterstützt **Prozent (`%`)**, **Festbetrag (Toman)** sowie **einmaligen Gratis-Kauf für einen bestimmten Config-Typ und gezielt ausgewählte Pakete** (einlösbar genau einmal für eines der freigegebenen Pakete), inkl. Zeitlimit, atomarem Nutzungslimit und Client-Zuweisung.
+- **Getrennter Support- & Verwaltungs-Admin:** Im Support-Bereich wird ausschließlich der konfigurierte Support-Kontakt angezeigt — die numerische ID des Verwaltungs-Admins wird niemals offengelegt. Rundsendungen (`text`, `photo`, `video`, `document`) inklusive.
 
 ### 4. Multi-Admin-Verwaltung, Automatisierung & Lebenszyklus
 - **Admin-Verwaltung (`Super-Admin` + Sub-Admins):** Der Super-Admin kann direkt im Bot neue Admins hinzufügen (per ID, `@username` oder Weiterleitung), aktivieren/deaktivieren oder sicher entfernen. Sub-Admins verwalten Shop, Rabatte, Zahlungsbelege und Serverstatus, während Admin-Verwaltung und Periodenabschluss dem Super-Admin vorbehalten bleiben.
@@ -85,6 +92,7 @@ xui-bot/
 │   ├── services/
 │   │   ├── anti_spam.py
 │   │   ├── billing.py
+│   │   ├── campaigns.py
 │   │   ├── discounts.py
 │   │   ├── enforcer.py
 │   │   ├── excel.py

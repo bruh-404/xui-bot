@@ -9,8 +9,10 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 from bot.db.models import Admin, AdminRole
 from bot.db.repository import AdminRepository
 from bot.db.session import DatabaseManager
-from bot.db.store_repository import CustomerRepository
+from bot.db.store_repository import CustomerRepository, RequiredChannelRepository
+from bot.services.campaigns import check_user_missing_chats
 from bot.ui.i18n import normalize_lang, tr
+from bot.ui.keyboards import force_join_keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,8 @@ class AuthMiddleware(BaseMiddleware):
             and event.text is not None
             and event.text.strip().startswith("/start")
         )
+
+        force_join_chats: list[dict] = []
 
         async with self.db_manager.session() as session:
             admin_repo = AdminRepository(session)
@@ -117,6 +121,47 @@ class AuthMiddleware(BaseMiddleware):
                                 await event.answer(notice)
                         return None
 
+                if settings.force_join_enabled:
+                    bypass_fjoin = False
+                    if isinstance(event, CallbackQuery) and event.data:
+                        if event.data in ("fjoin:check", "cust:lang") or event.data.startswith(
+                            "set_lang:"
+                        ):
+                            bypass_fjoin = True
+                    if not bypass_fjoin:
+                        req_rows = await RequiredChannelRepository(session).list_all(
+                            active_only=True
+                        )
+                        if req_rows:
+                            if is_start_command and customer is None:
+                                ref_id = None
+                                parts = (event.text or "").strip().split(maxsplit=1)
+                                if len(parts) == 2 and parts[1].strip().startswith("ref_"):
+                                    raw_ref = parts[1].strip()[4:]
+                                    if raw_ref.isdigit():
+                                        ref_id = int(raw_ref)
+                                full_name = getattr(user, "full_name", None) or str(telegram_id)
+                                username = getattr(user, "username", None)
+                                customer, _ = await cust_repo.upsert_on_start(
+                                    telegram_id=telegram_id,
+                                    username=username,
+                                    full_name=full_name,
+                                    referred_by_id=ref_id,
+                                    language_code=init_lc,
+                                )
+                                data["customer"] = customer
+                                lang = normalize_lang(customer.language)
+                                data["lang"] = lang
+                            force_join_chats = [
+                                {
+                                    "chat_id": r.chat_id,
+                                    "title": r.title,
+                                    "username": r.username,
+                                    "invite_link": r.invite_link,
+                                }
+                                for r in req_rows
+                            ]
+
             if customer and customer.is_blocked and not is_admin:
                 msg_blk = tr(lang, "UNBLOCKED_ONLY_NOTICE")
                 if isinstance(event, CallbackQuery):
@@ -141,6 +186,23 @@ class AuthMiddleware(BaseMiddleware):
                 elif isinstance(event, Message):
                     await event.answer(msg_den)
                 return None
+
+        if force_join_chats:
+            bot_obj = data.get("bot") or getattr(event, "bot", None)
+            if bot_obj is not None:
+                missing = await check_user_missing_chats(bot_obj, telegram_id, force_join_chats)
+                if missing:
+                    prompt = tr(lang, "FORCE_JOIN_PROMPT")
+                    kb = force_join_keyboard(missing, lang=lang)
+                    if isinstance(event, CallbackQuery):
+                        if event.message and isinstance(event.message, Message):
+                            await event.message.answer(
+                                text=prompt, reply_markup=kb, parse_mode="HTML"
+                            )
+                        await event.answer(tr(lang, "FORCE_JOIN_STILL_MISSING"), show_alert=True)
+                    elif isinstance(event, Message):
+                        await event.answer(text=prompt, reply_markup=kb, parse_mode="HTML")
+                    return None
 
         return await handler(event, data)
 

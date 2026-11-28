@@ -16,9 +16,11 @@ from bot.db.models import (
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import (
     BotSettingsRepository,
+    CampaignRepository,
     ConfigTypeRepository,
     CustomerRepository,
     DiscountRepository,
+    PackageRepository,
 )
 from bot.ui.i18n import tr
 
@@ -36,6 +38,12 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 def format_toman(amount: int) -> str:
     return f"{amount:,}"
+
+
+def parse_allowed_package_ids(raw: str | None) -> list[int]:
+    if not raw:
+        return []
+    return [int(x.strip()) for x in raw.split(",") if x.strip().isdigit()]
 
 
 def calculate_discount_amount(
@@ -90,6 +98,7 @@ class DiscountService:
         customer: Customer,
         gross_price_toman: int,
         config_type_id: int | None = None,
+        package_id: int | None = None,
         lang: str | None = None,
     ) -> tuple[bool, int, int, str | None, DiscountCode | None]:
 
@@ -131,6 +140,23 @@ class DiscountService:
                 None,
             )
 
+        allowed_pkg_ids = parse_allowed_package_ids(dc.allowed_package_ids)
+        if allowed_pkg_ids and (package_id is None or package_id not in allowed_pkg_ids):
+            pkgs = await PackageRepository(session).get_by_ids(allowed_pkg_ids)
+            sep = "، " if use_lang == "fa" else ", "
+            pkg_list_str = (
+                sep.join(p.name for p in pkgs)
+                if pkgs
+                else sep.join(str(i) for i in allowed_pkg_ids)
+            )
+            return (
+                False,
+                0,
+                gross_price_toman,
+                tr(use_lang, "DC_ERR_PACKAGES_ONLY", packages=pkg_list_str),
+                None,
+            )
+
         if gross_price_toman < dc.min_purchase_toman:
             return (
                 False,
@@ -152,6 +178,7 @@ class DiscountService:
         customer_tg_id: int,
         gross_price_toman: int,
         config_type_id: int | None = None,
+        package_id: int | None = None,
         lang: str | None = None,
     ) -> tuple[bool, int, int, str | None]:
 
@@ -166,6 +193,7 @@ class DiscountService:
                 customer,
                 gross_price_toman,
                 config_type_id=config_type_id,
+                package_id=package_id,
                 lang=lang or customer.language,
             )
             return ok, disc_amt, final_price, err
@@ -195,6 +223,7 @@ class DiscountService:
 
         disc_repo = DiscountRepository(session)
         await disc_repo.record_usage(discount_obj.id, customer.telegram_id, discount_amount_toman)
+        await CampaignRepository(session).clear_active_discount_for_code(discount_obj.id)
 
         if (
             discount_obj.is_referral_reward
@@ -285,9 +314,12 @@ class DiscountService:
         max_uses: int = 1,
         owner_tg_id: int | None = None,
         target_config_type_id: int | None = None,
+        allowed_package_ids: str | None = None,
+        campaign_id: int | None = None,
         is_first_purchase_only: bool = False,
     ) -> DiscountCode:
         target_ct_name: str | None = None
+        allowed_pkg_names: list[str] = []
         async with self.db_manager.session() as session:
             disc_repo = DiscountRepository(session)
             dc = await disc_repo.create(
@@ -301,6 +333,8 @@ class DiscountService:
                 max_uses=max_uses,
                 owner_tg_id=owner_tg_id,
                 target_config_type_id=target_config_type_id,
+                allowed_package_ids=allowed_package_ids,
+                campaign_id=campaign_id,
                 is_first_purchase_only=is_first_purchase_only,
                 is_referral_reward=False,
             )
@@ -308,10 +342,18 @@ class DiscountService:
                 ct = await ConfigTypeRepository(session).get_by_id(target_config_type_id)
                 if ct:
                     target_ct_name = ct.name
+            p_ids = parse_allowed_package_ids(allowed_package_ids)
+            if p_ids:
+                pkgs = await PackageRepository(session).get_by_ids(p_ids)
+                allowed_pkg_names = [p.name for p in pkgs]
 
         if dc.owner_tg_id and self.bot:
             await self.notify_user_new_discount(
-                dc.owner_tg_id, dc, is_referral=False, target_ct_name=target_ct_name
+                dc.owner_tg_id,
+                dc,
+                is_referral=False,
+                target_ct_name=target_ct_name,
+                allowed_pkg_names=allowed_pkg_names or None,
             )
 
         return dc
@@ -322,6 +364,8 @@ class DiscountService:
         dc: DiscountCode,
         is_referral: bool = False,
         target_ct_name: str | None = None,
+        allowed_pkg_names: list[str] | None = None,
+        campaign_name: str | None = None,
     ) -> None:
         if not self.bot:
             return
@@ -329,10 +373,16 @@ class DiscountService:
             cust = await CustomerRepository(session).get_by_id(telegram_id)
         lang = cust.language if cust else "fa"
         val_label = format_discount_label(dc.discount_type, dc.value, target_ct_name, lang=lang)
-        reason = (
-            tr(lang, "DC_NOTIFY_REASON_REF") if is_referral else tr(lang, "DC_NOTIFY_REASON_GIFT")
-        )
+        if campaign_name:
+            reason = tr(lang, "DC_NOTIFY_REASON_CAMPAIGN", name=campaign_name)
+        elif is_referral:
+            reason = tr(lang, "DC_NOTIFY_REASON_REF")
+        else:
+            reason = tr(lang, "DC_NOTIFY_REASON_GIFT")
         msg = tr(lang, "DC_NOTIFY_MSG", reason=reason, code=dc.code, label=val_label)
+        if allowed_pkg_names:
+            sep = "، " if lang == "fa" else ", "
+            msg += tr(lang, "DC_ALLOWED_PKGS_LINE", packages=sep.join(allowed_pkg_names))
         if is_referral:
             msg += tr(lang, "DC_NOTIFY_LOCK_NOTE")
         try:
@@ -349,6 +399,7 @@ class DiscountService:
                 customer_tg_id
             )
             ct_map = {ct.id: ct.name for ct in await ConfigTypeRepository(session).list_all()}
+            pkg_repo = PackageRepository(session)
 
             if settings.first_purchase_discount_enabled and (not cust or not cust.has_purchased):
                 val_str = format_discount_label(
@@ -361,6 +412,12 @@ class DiscountService:
             for dc in codes[:5]:
                 ct_name = ct_map.get(dc.target_config_type_id) if dc.target_config_type_id else None
                 val_str = format_discount_label(dc.discount_type, dc.value, ct_name, lang=lang)
+                p_ids = parse_allowed_package_ids(dc.allowed_package_ids)
+                if p_ids:
+                    pkgs = await pkg_repo.get_by_ids(p_ids)
+                    if pkgs:
+                        sep = "، " if lang == "fa" else ", "
+                        val_str += f" [{sep.join(p.name for p in pkgs)}]"
                 tag = tr(lang, "PROMO_PERSONAL_TAG") if dc.owner_tg_id == customer_tg_id else ""
                 lines.append(tr(lang, "PROMO_CODE_LINE", code=dc.code, val=val_str, tag=tag))
 

@@ -5,12 +5,18 @@ from aiogram.types import BotCommandScopeChat, CallbackQuery, Message
 
 from bot.db.models import ReferralMode
 from bot.db.session import DatabaseManager
-from bot.db.store_repository import BotSettingsRepository, CustomerRepository
+from bot.db.store_repository import (
+    BotSettingsRepository,
+    CustomerRepository,
+    RequiredChannelRepository,
+)
 from bot.handlers.middlewares import safe_edit_message
+from bot.services.campaigns import CampaignService, check_user_missing_chats
 from bot.services.discounts import DiscountService
 from bot.ui.i18n import localized_commands, tr
 from bot.ui.keyboards import (
     customer_menu_keyboard,
+    force_join_keyboard,
     language_selector_keyboard,
     store_admin_dashboard_keyboard,
 )
@@ -40,6 +46,7 @@ async def cmd_start_menu(
     state: FSMContext,
     db_manager: DatabaseManager,
     discount_service: DiscountService,
+    campaign_service: CampaignService | None = None,
     is_super_admin: bool = False,
     is_admin: bool = False,
 ):
@@ -68,6 +75,11 @@ async def cmd_start_menu(
     lang = customer.language
     if is_new and customer.referred_by_id:
         await discount_service.handle_referral_trigger(tg_user.id, ReferralMode.SIGNUP.value)
+        if campaign_service:
+            await campaign_service.trigger_bot_referral(tg_user.id)
+            await campaign_service.sync_channel_referral_for_invitee(tg_user.id)
+    elif campaign_service and customer.referred_by_id:
+        await campaign_service.sync_channel_referral_for_invitee(tg_user.id)
 
     promos_text = await discount_service.build_active_promos_summary(tg_user.id, lang=lang)
     base_welcome = (
@@ -79,6 +91,53 @@ async def cmd_start_menu(
 
     kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
     await message.answer(text=full_text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.callback_query(F.data == "fjoin:check")
+async def cb_force_join_check(
+    query: CallbackQuery,
+    state: FSMContext,
+    db_manager: DatabaseManager,
+    campaign_service: CampaignService | None = None,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+    lang: str = "fa",
+):
+    await state.clear()
+    async with db_manager.session() as session:
+        req_rows = await RequiredChannelRepository(session).list_all(active_only=True)
+        chats = [
+            {
+                "chat_id": r.chat_id,
+                "title": r.title,
+                "username": r.username,
+                "invite_link": r.invite_link,
+            }
+            for r in req_rows
+        ]
+
+    if chats and query.bot:
+        missing = await check_user_missing_chats(query.bot, query.from_user.id, chats)
+        if missing:
+            await safe_edit_message(
+                query,
+                text=tr(lang, "FORCE_JOIN_PROMPT"),
+                reply_markup=force_join_keyboard(missing, lang=lang),
+            )
+            await query.answer(tr(lang, "FORCE_JOIN_STILL_MISSING"), show_alert=True)
+            return
+
+    if campaign_service:
+        await campaign_service.trigger_bot_referral(query.from_user.id)
+        await campaign_service.sync_channel_referral_for_invitee(query.from_user.id)
+
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
+    await safe_edit_message(
+        query,
+        text=f"{tr(lang, 'FORCE_JOIN_OK')}\n\n{tr(lang, 'CUSTOMER_MENU_TITLE')}",
+        reply_markup=kb,
+    )
+    await query.answer()
 
 
 @router.message(Command("lang"))
