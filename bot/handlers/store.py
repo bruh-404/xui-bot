@@ -84,6 +84,7 @@ async def _render_checkout_card(
         customer_tg_id=customer_tg_id,
         gross_price_toman=gross_price,
         discount_code=discount_code,
+        config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
     )
 
     disc_line = ""
@@ -103,7 +104,9 @@ async def _render_checkout_card(
         final_price=preview["final_price"],
         wallet_balance=preview["wallet_balance"],
     )
-    if not preview["can_afford"]:
+    if preview["final_price"] == 0:
+        text += "\n\n🎁 <i>این سفارش با کد هدیه به‌صورت کاملاً رایگان (۰ تومان) فعال می‌شود.</i>"
+    elif not preview["can_afford"]:
         text += "\n\n⚠️ <i>موجودی کیف پول شما کافی نیست. ابتدا کیف پول را شارژ کنید.</i>"
 
     kb = checkout_confirm_keyboard(
@@ -271,7 +274,12 @@ async def msg_process_discount_code(
     data = await state.get_data()
     gross_price = int(data["gross_price"])
 
-    ok, _, _, err = await discount_service.validate_code(code, message.from_user.id, gross_price)
+    ok, _, _, err = await discount_service.validate_code(
+        code,
+        message.from_user.id,
+        gross_price,
+        config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
+    )
     if not ok:
         await message.answer(err or "❌ کد تخفیف نامعتبر است.")
         await state.set_state(StoreBuySG.confirming_checkout)
@@ -290,7 +298,9 @@ async def cb_checkout_confirm(
     state: FSMContext,
     store_service: StoreService,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
+    is_admin_view = is_admin or is_super_admin
     data = await state.get_data()
     await safe_edit_message(query, text=texts_fa.PROCESSING_PANEL)
     await query.answer()
@@ -323,7 +333,7 @@ async def cb_checkout_confirm(
         await safe_edit_message(
             query,
             text=texts_fa.PANEL_COMMUNICATION_ERROR,
-            reply_markup=customer_menu_keyboard(is_super_admin),
+            reply_markup=customer_menu_keyboard(is_admin_view),
         )
         return
 
@@ -337,7 +347,7 @@ async def cb_checkout_confirm(
     )
     if query.message and isinstance(query.message, Message):
         await _deliver_configs_bundle(
-            query.message, sub_url, links, header, is_super_admin=is_super_admin
+            query.message, sub_url, links, header, is_super_admin=is_admin_view
         )
 
 
@@ -464,7 +474,9 @@ async def cb_claim_test(
     db_manager: DatabaseManager,
     store_service: StoreService,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
+    is_admin_view = is_admin or is_super_admin
     ct_id = int(query.data.split(":")[1])
     await safe_edit_message(query, text=texts_fa.PROCESSING_PANEL)
     await query.answer()
@@ -485,7 +497,7 @@ async def cb_claim_test(
         await safe_edit_message(
             query,
             text=texts_fa.PANEL_COMMUNICATION_ERROR,
-            reply_markup=customer_menu_keyboard(is_super_admin),
+            reply_markup=customer_menu_keyboard(is_admin_view),
         )
         return
 
@@ -499,7 +511,7 @@ async def cb_claim_test(
     )
     if query.message and isinstance(query.message, Message):
         await _deliver_configs_bundle(
-            query.message, sub_url, links, header, is_super_admin=is_super_admin
+            query.message, sub_url, links, header, is_super_admin=is_admin_view
         )
 
 

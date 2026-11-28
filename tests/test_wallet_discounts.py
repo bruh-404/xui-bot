@@ -196,3 +196,122 @@ async def test_date_limited_and_first_purchase_discounts(phase2_env):
     ok_after, _, _, err = await discount_svc.validate_code("FLASH20", 4001, 200000)
     assert ok_after is False
     assert "اولین خرید" in (err or "")
+
+
+@pytest.mark.asyncio
+async def test_free_config_specific_type_and_client_and_limits(phase2_env):
+    from bot.db.store_repository import ConfigTypeRepository, PackageRepository
+    from bot.panel.client import PanelClient
+    from bot.panel.types import Inbound, PanelSettings
+    from bot.services.store import StoreService
+    from bot.services.users import UserService
+
+    db_manager = phase2_env["db_manager"]
+    discount_svc = phase2_env["discount_svc"]
+    mock_bot = phase2_env["mock_bot"]
+
+    async with db_manager.session() as session:
+        ct_repo = ConfigTypeRepository(session)
+        pkg_repo = PackageRepository(session)
+        cust_repo = CustomerRepository(session)
+
+        intl = await ct_repo.create("بین الملل", "intl", allow_custom_gb=False)
+        await ct_repo.toggle_inbound(intl.id, 1)
+        intl_pkg = await pkg_repo.create(
+            intl.id,
+            "بین الملل ۲۰ گیگ",
+            volume_gb=20.0,
+            duration_days=30,
+            limit_ip=1,
+            price_toman=120000,
+        )
+
+        tunnel = await ct_repo.create("تانل", "tunnel", allow_custom_gb=False)
+        await ct_repo.toggle_inbound(tunnel.id, 2)
+        await pkg_repo.create(
+            tunnel.id,
+            "تانل ۲۰ گیگ",
+            volume_gb=20.0,
+            duration_days=30,
+            limit_ip=1,
+            price_toman=180000,
+        )
+
+        await cust_repo.upsert_on_start(5001, "vip_client", "مشتری ویژه")
+        await cust_repo.upsert_on_start(5002, "other_client", "مشتری دیگر")
+
+    now = datetime.now(timezone.utc)
+    await discount_svc.create_and_notify_discount(
+        code="FREEINTL",
+        discount_type=DiscountType.FREE_CONFIG.value,
+        value=100,
+        valid_from=now - timedelta(minutes=5),
+        valid_until=now + timedelta(hours=2),
+        max_uses=1,
+        owner_tg_id=5001,
+        target_config_type_id=intl.id,
+    )
+    assert "بین الملل" in mock_bot.send_message.await_args.args[1]
+
+    ok_other, _, _, err_other = await discount_svc.validate_code(
+        "FREEINTL", 5002, 120000, config_type_id=intl.id
+    )
+    assert ok_other is False
+    assert "اختصاصی" in (err_other or "")
+
+    ok_wrong_ct, _, _, err_wrong_ct = await discount_svc.validate_code(
+        "FREEINTL", 5001, 180000, config_type_id=tunnel.id
+    )
+    assert ok_wrong_ct is False
+    assert "بین الملل" in (err_wrong_ct or "")
+
+    panel_client = PanelClient("http://mock", "admin", "pass")
+    mock_adapter = AsyncMock()
+    mock_adapter.list_inbounds.return_value = [
+        Inbound(id=1, port=443, protocol="vless", remark="Intl"),
+        Inbound(id=2, port=8443, protocol="vless", remark="Tunnel"),
+    ]
+    mock_adapter.add_client.return_value = True
+    mock_adapter.get_sub_links.return_value = ["vless://free@host:443#Free"]
+    mock_adapter.get_all_settings.return_value = PanelSettings(sub_uri="https://sub.test")
+    panel_client.adapter = mock_adapter
+
+    user_svc = UserService(db_manager, panel_client)
+    store_svc = StoreService(db_manager, user_svc, discount_svc, super_admin_id=111)
+
+    preview = await store_svc.preview_checkout_price(
+        customer_tg_id=5001,
+        gross_price_toman=120000,
+        discount_code="FREEINTL",
+        config_type_id=intl.id,
+    )
+    assert preview["discount_amount"] == 120000
+    assert preview["final_price"] == 0
+    assert preview["can_afford"] is True
+
+    _, _, _, info = await store_svc.purchase_package(
+        customer_tg_id=5001,
+        package_id=intl_pkg.id,
+        discount_code="FREEINTL",
+    )
+    assert info["final_price"] == 0
+    assert info["new_balance"] == 0
+
+    ok_reused, _, _, _ = await discount_svc.validate_code(
+        "FREEINTL", 5001, 120000, config_type_id=intl.id
+    )
+    assert ok_reused is False
+
+    await discount_svc.create_and_notify_discount(
+        code="EXPIRED1",
+        discount_type=DiscountType.PERCENT.value,
+        value=50,
+        valid_from=now - timedelta(hours=3),
+        valid_until=now - timedelta(hours=1),
+        max_uses=5,
+    )
+    ok_exp, _, _, err_exp = await discount_svc.validate_code(
+        "EXPIRED1", 5002, 100000, config_type_id=intl.id
+    )
+    assert ok_exp is False
+    assert "پایان" in (err_exp or "")

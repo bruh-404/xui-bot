@@ -37,6 +37,7 @@ async def cmd_start_menu(
     db_manager: DatabaseManager,
     discount_service: DiscountService,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
 
     await state.clear()
@@ -68,7 +69,7 @@ async def cmd_start_menu(
     )
     full_text = f"{base_welcome}\n\n{promos_text}".strip() if promos_text else base_welcome
 
-    kb = customer_menu_keyboard(is_super_admin=is_super_admin)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin)
     await message.answer(text=full_text, reply_markup=kb, parse_mode="HTML")
 
 
@@ -77,33 +78,44 @@ async def cmd_admin_panel(
     message: Message,
     state: FSMContext,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
 
-    if not is_super_admin:
+    if not (is_admin or is_super_admin):
         await message.answer(texts_fa.ACCESS_DENIED)
         return
     await state.clear()
     await message.answer(
         text=texts_fa.ADMIN_PANEL_TITLE,
-        reply_markup=store_admin_dashboard_keyboard(),
+        reply_markup=store_admin_dashboard_keyboard(is_super_admin=is_super_admin),
         parse_mode="HTML",
     )
 
 
 @router.callback_query(F.data == "nav:menu")
-async def cb_nav_menu(query: CallbackQuery, state: FSMContext, is_super_admin: bool = False):
+async def cb_nav_menu(
+    query: CallbackQuery,
+    state: FSMContext,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+):
 
     await state.clear()
-    kb = customer_menu_keyboard(is_super_admin=is_super_admin)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin)
     await safe_edit_message(query, text=texts_fa.CUSTOMER_MENU_TITLE, reply_markup=kb)
     await query.answer()
 
 
 @router.callback_query(F.data == "nav:cancel")
-async def cb_nav_cancel(query: CallbackQuery, state: FSMContext, is_super_admin: bool = False):
+async def cb_nav_cancel(
+    query: CallbackQuery,
+    state: FSMContext,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+):
 
     await state.clear()
-    kb = customer_menu_keyboard(is_super_admin=is_super_admin)
+    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin)
     await safe_edit_message(
         query,
         text=f"{texts_fa.ACTION_CANCELLED}\n\n{texts_fa.CUSTOMER_MENU_TITLE}",

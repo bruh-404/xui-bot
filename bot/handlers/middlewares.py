@@ -63,10 +63,12 @@ class AuthMiddleware(BaseMiddleware):
             is_super = (self.super_admin_id is not None and telegram_id == self.super_admin_id) or (
                 admin is not None and admin.is_active and admin.role == AdminRole.SUPER_ADMIN.value
             )
+            is_admin = is_super or (admin is not None and admin.is_active)
             data["admin"] = admin
             data["is_super_admin"] = is_super
+            data["is_admin"] = is_admin
 
-            if not is_super:
+            if not is_admin:
                 from bot.db.store_repository import BotSettingsRepository
                 from bot.ui.formatters import to_persian_digits
 
@@ -103,7 +105,7 @@ class AuthMiddleware(BaseMiddleware):
 
             data["customer"] = customer
 
-            if customer and customer.is_blocked and not is_super:
+            if customer and customer.is_blocked and not is_admin:
                 if isinstance(event, CallbackQuery):
                     await event.answer(texts_fa.UNBLOCKED_ONLY_NOTICE, show_alert=True)
                 elif isinstance(event, Message):
@@ -118,7 +120,7 @@ class AuthMiddleware(BaseMiddleware):
                 if cmd in ("/admin", "/broadcast"):
                     is_admin_action = True
 
-            if is_admin_action and not is_super:
+            if is_admin_action and not is_admin:
                 logger.warning("Unauthorized admin action attempt by Telegram user %s", telegram_id)
                 if isinstance(event, CallbackQuery):
                     await event.answer(texts_fa.ACCESS_DENIED, show_alert=True)

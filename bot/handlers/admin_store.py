@@ -76,6 +76,7 @@ class AdminStoreSG(StatesGroup):
     dc_code = State()
     dc_type = State()
     dc_val = State()
+    dc_config_type = State()
     dc_target = State()
     dc_days = State()
     dc_max_uses = State()
@@ -1252,9 +1253,12 @@ async def msg_set_test_cd_custom(message: Message, state: FSMContext, db_manager
 @router.callback_query(F.data == "adm:discounts")
 async def cb_discounts_menu(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
     await state.clear()
+    from bot.services.discounts import format_discount_label
+
     async with db_manager.session() as session:
-        codes = await DiscountRepository(session).list_all(limit=10)
+        codes = await DiscountRepository(session).list_all(limit=15)
         s = await BotSettingsRepository(session).get()
+        ct_map = {ct.id: ct.name for ct in await ConfigTypeRepository(session).list_all()}
 
     lines = ["🎟 <b>مدیریت کدهای تخفیف و ایونت دعوت</b>\n"]
     if s.first_purchase_discount_enabled:
@@ -1276,15 +1280,31 @@ async def cb_discounts_menu(query: CallbackQuery, state: FSMContext, db_manager:
         f"🤝 ایونت دعوت: <b>{'فعال' if s.referral_enabled else 'غیرفعال'}</b> "
         f"(هر {s.referral_threshold} {'عضویت' if s.referral_mode == 'signup' else 'خرید'} = {ref_val})"
     )
+
+    code_buttons: list[list[InlineKeyboardButton]] = []
     if codes:
-        lines.append("\n📋 <b>کدهای اخیر:</b>")
-        for c in codes[:6]:
-            v = f"{c.value}٪" if c.discount_type == "percent" else f"{c.value:,}ت"
-            lines.append(f"• <code>{c.code}</code> ({v} | مصرف: {c.used_count}/{c.max_uses})")
+        lines.append("\n📋 <b>کدهای اخیر (برای مدیریت روی هر کد بزنید):</b>")
+        for c in codes[:8]:
+            ct_name = ct_map.get(c.target_config_type_id) if c.target_config_type_id else None
+            lbl = format_discount_label(c.discount_type, c.value, ct_name)
+            st_icon = "🟢" if c.is_active else "⚫"
+            scope_icon = "👤" if c.owner_tg_id else "🌐"
+            lines.append(
+                f"• {st_icon}{scope_icon} <code>{c.code}</code> — {lbl} ({c.used_count}/{c.max_uses})"
+            )
+            code_buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"{st_icon} {c.code} ({c.used_count}/{c.max_uses})",
+                        callback_data=f"adm:dc_view:{c.id}",
+                    )
+                ]
+            )
 
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="➕ ساخت کد تخفیف جدید", callback_data="adm:dc_add")],
+            [InlineKeyboardButton(text="➕ ساخت کد تخفیف / هدیه جدید", callback_data="adm:dc_add")],
+            *code_buttons,
             [
                 InlineKeyboardButton(
                     text="🤝 تنظیمات جایزه دعوت", callback_data="adm:ref_settings"
@@ -1301,13 +1321,247 @@ async def cb_discounts_menu(query: CallbackQuery, state: FSMContext, db_manager:
     await query.answer()
 
 
+@router.callback_query(F.data.startswith("adm:dc_view:"))
+async def cb_dc_view(query: CallbackQuery, db_manager: DatabaseManager):
+    dc_id = int(query.data.split(":")[2])
+    from bot.services.discounts import format_discount_label
+
+    async with db_manager.session() as session:
+        dc = await DiscountRepository(session).get_by_id(dc_id)
+        if not dc:
+            await query.answer("❌ کد یافت نشد.", show_alert=True)
+            return
+        ct_name = None
+        if dc.target_config_type_id:
+            ct = await ConfigTypeRepository(session).get_by_id(dc.target_config_type_id)
+            ct_name = ct.name if ct else f"#{dc.target_config_type_id}"
+        owner_txt = "عمومی (همه کاربران)"
+        if dc.owner_tg_id:
+            cust = await CustomerRepository(session).get_by_id(dc.owner_tg_id)
+            owner_txt = (
+                f"{cust.full_name} (<code>{dc.owner_tg_id}</code>)"
+                if cust
+                else f"<code>{dc.owner_tg_id}</code>"
+            )
+
+    lbl = format_discount_label(dc.discount_type, dc.value, ct_name)
+    exp_txt = format_jalali_date(dc.valid_until) if dc.valid_until else "بدون محدودیت زمان"
+    text = (
+        f"🎟 <b>جزئیات کد <code>{dc.code}</code></b>\n\n"
+        f"📌 نوع و مقدار: <b>{lbl}</b>\n"
+        f"👤 کاربر مجاز: {owner_txt}\n"
+        f"⏳ انقضا: <b>{exp_txt}</b>\n"
+        f"👥 ظرفیت مصرف: <b>{dc.used_count} / {dc.max_uses}</b>\n"
+        f"🆕 محدود به خرید اول: <b>{'بله' if dc.is_first_purchase_only else 'خیر'}</b>\n"
+        f"📊 وضعیت: <b>{'🟢 فعال' if dc.is_active else '🔴 غیرفعال'}</b>"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="⏸ غیرفعال کردن" if dc.is_active else "▶️ فعال کردن",
+                    callback_data=f"adm:dc_tog:{dc.id}",
+                ),
+                InlineKeyboardButton(text="🗑 حذف کد", callback_data=f"adm:dc_del:{dc.id}"),
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:discounts")],
+        ]
+    )
+    await safe_edit_message(query, text=text, reply_markup=kb)
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:dc_tog:"))
+async def cb_dc_toggle(query: CallbackQuery, db_manager: DatabaseManager):
+    dc_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        await DiscountRepository(session).toggle_active(dc_id)
+    await cb_dc_view(query, db_manager)
+
+
+@router.callback_query(F.data.startswith("adm:dc_del:"))
+async def cb_dc_delete(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    dc_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        await DiscountRepository(session).delete(dc_id)
+    await query.answer("🗑 کد تخفیف حذف شد.", show_alert=False)
+    await cb_discounts_menu(query, state, db_manager)
+
+
+def _dc_type_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="📊 درصدی (%)", callback_data="dc_t:percent"),
+                InlineKeyboardButton(text="💵 مبلغ ثابت (تومان)", callback_data="dc_t:fixed"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🎁 یک خرید رایگان از نوع کانفیگ خاص", callback_data="dc_t:free_config"
+                )
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")],
+        ]
+    )
+
+
+async def _ask_dc_config_type(
+    target: CallbackQuery | Message, state: FSMContext, db_manager: DatabaseManager, required: bool
+):
+    async with db_manager.session() as session:
+        cts = await ConfigTypeRepository(session).list_all(active_only=False)
+    rows: list[list[InlineKeyboardButton]] = []
+    if not required or not cts:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🌐 همه انواع کانفیگ (بدون محدودیت)", callback_data="dc_ct:0"
+                )
+            ]
+        )
+    for ct in cts:
+        rows.append([InlineKeyboardButton(text=f"🧩 {ct.name}", callback_data=f"dc_ct:{ct.id}")])
+    rows.append([InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    await state.set_state(AdminStoreSG.dc_config_type)
+    prompt = (
+        "🎁 این کد <b>خرید رایگان</b> روی کدام نوع کانفیگ اعمال شود؟"
+        if required
+        else "🧩 این کد برای کدام نوع کانفیگ معتبر باشد؟"
+    )
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+async def _ask_dc_target_client(target: CallbackQuery | Message, state: FSMContext):
+    await state.set_state(AdminStoreSG.dc_target)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🌐 عمومی (قابل استفاده برای همه)", callback_data="dc_tgt:all"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📋 انتخاب از کاربران اخیر ربات", callback_data="dc_tgt:pick"
+                )
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")],
+        ]
+    )
+    prompt = (
+        "👤 <b>محدودیت کاربر / کلاینت خاص:</b>\n\n"
+        "یکی از گزینه‌های زیر را بزنید یا <b>آیدی عددی تلگرام</b>، <b>@username</b> یا <b>نام کانفیگ کاربر</b> (یا فوروارد پیام کاربر) را ارسال کنید:"
+    )
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+async def _ask_dc_duration(target: CallbackQuery | Message, state: FSMContext):
+    await state.set_state(AdminStoreSG.dc_days)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="♾ بدون محدودیت زمان", callback_data="dc_dur:0"),
+                InlineKeyboardButton(text="⏱ ۶ ساعت", callback_data="dc_dur:6h"),
+            ],
+            [
+                InlineKeyboardButton(text="📅 ۱ روز (۲۴ ساعت)", callback_data="dc_dur:1d"),
+                InlineKeyboardButton(text="📅 ۷ روز", callback_data="dc_dur:7d"),
+            ],
+            [
+                InlineKeyboardButton(text="🗓 ۳۰ روز", callback_data="dc_dur:30d"),
+                InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts"),
+            ],
+        ]
+    )
+    prompt = (
+        "⏳ <b>محدودیت زمان اعتبار کد:</b>\n\n"
+        "از دکمه‌های زیر انتخاب کنید یا مقدار دلخواه بفرستید (مثلاً <code>12h</code> برای ۱۲ ساعت، <code>3</code> یا <code>3d</code> برای ۳ روز، <code>0</code> برای نامحدود):"
+    )
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+async def _ask_dc_max_uses(target: CallbackQuery | Message, state: FSMContext):
+    await state.set_state(AdminStoreSG.dc_max_uses)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="۱ کاربر", callback_data="dc_uses:1"),
+                InlineKeyboardButton(text="۵ کاربر", callback_data="dc_uses:5"),
+                InlineKeyboardButton(text="۱۰ کاربر", callback_data="dc_uses:10"),
+            ],
+            [
+                InlineKeyboardButton(text="۵۰ کاربر", callback_data="dc_uses:50"),
+                InlineKeyboardButton(text="۱۰۰ کاربر", callback_data="dc_uses:100"),
+                InlineKeyboardButton(text="♾ ۹۹۹۹", callback_data="dc_uses:9999"),
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")],
+        ]
+    )
+    prompt = (
+        "👥 <b>محدودیت تعداد کاربران قابل استفاده:</b>\n\n"
+        "ظرفیت را انتخاب کنید یا عدد دلخواه بفرستید (هر کاربر فقط یک‌بار می‌تواند استفاده کند):"
+    )
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
+async def _ask_dc_first_only(target: CallbackQuery | Message, state: FSMContext):
+    await state.set_state(AdminStoreSG.dc_first_only)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ فقط خرید اول", callback_data="dc_fp:1"),
+                InlineKeyboardButton(text="🌐 همه خریدها", callback_data="dc_fp:0"),
+            ]
+        ]
+    )
+    prompt = "آیا فقط مخصوص <b>اولین خرید</b> کاربران جدید باشد؟"
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=prompt, reply_markup=kb)
+    else:
+        await target.answer(prompt, reply_markup=kb, parse_mode="HTML")
+
+
 @router.callback_query(F.data == "adm:dc_add")
 async def cb_dc_add_start(query: CallbackQuery, state: FSMContext):
     await state.set_state(AdminStoreSG.dc_code)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🎲 تولید کد تصادفی", callback_data="dc_code_rand")],
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")],
+        ]
+    )
     await safe_edit_message(
         query,
-        text="🎟 متن کد تخفیف را به انگلیسی وارد کنید (مثلاً <code>OFF20</code> یا <code>FRIDAY50</code>):",
-        reply_markup=cancel_keyboard(),
+        text="🎟 متن کد تخفیف را به انگلیسی وارد کنید (مثلاً <code>OFF20</code> یا <code>FREEINT</code>) یا کد تصادفی بسازید:",
+        reply_markup=kb,
+    )
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_code, F.data == "dc_code_rand")
+async def cb_dc_code_random(query: CallbackQuery, state: FSMContext):
+    import secrets
+
+    code = f"GIFT_{secrets.token_hex(3).upper()}"
+    await state.update_data(dc_code=code)
+    await state.set_state(AdminStoreSG.dc_type)
+    await safe_edit_message(
+        query,
+        text=f"✅ کد انتخاب‌شده: <code>{code}</code>\n\nنوع تخفیف یا هدیه را انتخاب کنید:",
+        reply_markup=_dc_type_keyboard(),
     )
     await query.answer()
 
@@ -1320,25 +1574,23 @@ async def msg_dc_code(message: Message, state: FSMContext):
         return
     await state.update_data(dc_code=code)
     await state.set_state(AdminStoreSG.dc_type)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="📊 درصدی (%)", callback_data="dc_t:percent"),
-                InlineKeyboardButton(text="💵 مبلغ ثابت (تومان)", callback_data="dc_t:fixed"),
-            ]
-        ]
-    )
-    await message.answer("نوع تخفیف را انتخاب کنید:", reply_markup=kb)
+    await message.answer("نوع تخفیف یا هدیه را انتخاب کنید:", reply_markup=_dc_type_keyboard())
 
 
 @router.callback_query(AdminStoreSG.dc_type, F.data.startswith("dc_t:"))
-async def cb_dc_type(query: CallbackQuery, state: FSMContext):
+async def cb_dc_type(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
     t = query.data.split(":")[1]
     await state.update_data(dc_type=t)
+    if t == DiscountType.FREE_CONFIG.value:
+        await state.update_data(dc_val=100)
+        await _ask_dc_config_type(query, state, db_manager, required=True)
+        await query.answer()
+        return
+
     await state.set_state(AdminStoreSG.dc_val)
     msg = (
-        "مقدار درصد (مثلاً <code>20</code>):"
-        if t == "percent"
+        "مقدار درصد تخفیف (مثلاً <code>20</code>):"
+        if t == DiscountType.PERCENT.value
         else "مبلغ تخفیف به تومان (مثلاً <code>50000</code>):"
     )
     await safe_edit_message(query, text=msg, reply_markup=cancel_keyboard())
@@ -1346,65 +1598,164 @@ async def cb_dc_type(query: CallbackQuery, state: FSMContext):
 
 
 @router.message(AdminStoreSG.dc_val)
-async def msg_dc_val(message: Message, state: FSMContext):
-    raw = (message.text or "").strip().replace(",", "")
+async def msg_dc_val(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
     if not raw.isdigit() or int(raw) <= 0:
         await message.answer("⚠️ عدد صحیح مثبت وارد کنید.")
         return
     await state.update_data(dc_val=int(raw))
-    await state.set_state(AdminStoreSG.dc_target)
-    await message.answer(
-        "👤 اگر برای فرد خاصی است <b>آیدی عددی تلگرام</b> او را بفرستید، وگرنه برای کد عمومی عدد <code>0</code> بزنید:",
-        parse_mode="HTML",
+    await _ask_dc_config_type(message, state, db_manager, required=False)
+
+
+@router.callback_query(AdminStoreSG.dc_config_type, F.data.startswith("dc_ct:"))
+async def cb_dc_config_type(query: CallbackQuery, state: FSMContext):
+    ct_id = int(query.data.split(":")[1])
+    await state.update_data(dc_config_type_id=ct_id if ct_id > 0 else None)
+    await _ask_dc_target_client(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_target, F.data == "dc_tgt:all")
+async def cb_dc_target_all(query: CallbackQuery, state: FSMContext):
+    await state.update_data(dc_owner=None)
+    await _ask_dc_duration(query, state)
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_target, F.data == "dc_tgt:pick")
+async def cb_dc_target_pick(query: CallbackQuery, db_manager: DatabaseManager):
+    async with db_manager.session() as session:
+        customers = await CustomerRepository(session).list_recent(limit=10)
+    if not customers:
+        await query.answer("کاربری ثبت نشده است.", show_alert=True)
+        return
+    rows = []
+    for cu in customers:
+        u_tag = f" (@{cu.username})" if cu.username else ""
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"👤 {cu.full_name}{u_tag} [{cu.telegram_id}]",
+                    callback_data=f"dc_tgt_id:{cu.telegram_id}",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text="🌐 عمومی (همه)", callback_data="dc_tgt:all")])
+    rows.append([InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:discounts")])
+    await safe_edit_message(
+        query,
+        text="👥 کاربر مورد نظر را انتخاب کنید یا آیدی/@username را تایپ نمایید:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
+    await query.answer()
+
+
+@router.callback_query(AdminStoreSG.dc_target, F.data.startswith("dc_tgt_id:"))
+async def cb_dc_target_picked(query: CallbackQuery, state: FSMContext):
+    tg_id = int(query.data.split(":")[1])
+    await state.update_data(dc_owner=tg_id)
+    await _ask_dc_duration(query, state)
+    await query.answer()
 
 
 @router.message(AdminStoreSG.dc_target)
-async def msg_dc_target(message: Message, state: FSMContext):
-    raw = (message.text or "").strip()
-    if not raw.isdigit():
-        await message.answer("⚠️ آیدی عددی یا 0 وارد کنید.")
+async def msg_dc_target(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    from bot.db.repository import UserRepository
+
+    owner_id: int | None = None
+    if message.forward_from:
+        owner_id = message.forward_from.id
+    else:
+        raw = (
+            (message.text or "")
+            .strip()
+            .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        )
+        if raw == "0":
+            await state.update_data(dc_owner=None)
+            await _ask_dc_duration(message, state)
+            return
+        if raw.isdigit() and int(raw) > 0:
+            owner_id = int(raw)
+        elif raw:
+            async with db_manager.session() as session:
+                cust = await CustomerRepository(session).get_by_username(raw)
+                if cust:
+                    owner_id = cust.telegram_id
+                else:
+                    bu = await UserRepository(session).get_by_name(raw)
+                    if bu and bu.customer_tg_id:
+                        owner_id = bu.customer_tg_id
+
+    if not owner_id:
+        await message.answer(
+            "❌ کلاینت یافت نشد! آیدی عددی تلگرام، @username (برای کاربران استارت‌کرده) یا نام اشتراک کاربر را وارد کنید، یا روی «عمومی» بزنید."
+        )
         return
-    owner = int(raw) if int(raw) > 0 else None
-    await state.update_data(dc_owner=owner)
-    await state.set_state(AdminStoreSG.dc_days)
-    await message.answer(
-        "📅 چند روز اعتبار داشته باشد؟ (<code>1</code> = فقط امروز ۲۴ ساعته | <code>0</code> = بدون محدودیت تاریخ):"
+    await state.update_data(dc_owner=owner_id)
+    await _ask_dc_duration(message, state)
+
+
+def _parse_duration_hours(raw: str) -> int | None:
+    clean = (
+        raw.strip().lower().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
     )
+    if clean == "0":
+        return 0
+    if clean.endswith("h") and clean[:-1].isdigit():
+        return int(clean[:-1])
+    if clean.endswith("d") and clean[:-1].isdigit():
+        return int(clean[:-1]) * 24
+    if clean.isdigit():
+        return int(clean) * 24
+    return None
+
+
+@router.callback_query(AdminStoreSG.dc_days, F.data.startswith("dc_dur:"))
+async def cb_dc_duration(query: CallbackQuery, state: FSMContext):
+    hours = _parse_duration_hours(query.data.split(":")[1])
+    await state.update_data(dc_hours=hours or 0)
+    await _ask_dc_max_uses(query, state)
+    await query.answer()
 
 
 @router.message(AdminStoreSG.dc_days)
 async def msg_dc_days(message: Message, state: FSMContext):
-    raw = (message.text or "").strip()
-    if not raw.isdigit():
-        await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید.")
+    hours = _parse_duration_hours(message.text or "")
+    if hours is None or hours < 0:
+        await message.answer(
+            "⚠️ فرمت نامعتبر! مثلاً <code>12h</code>، <code>3d</code> یا <code>0</code> بزنید."
+        )
         return
-    await state.update_data(dc_days=int(raw))
-    await state.set_state(AdminStoreSG.dc_max_uses)
-    await message.answer(
-        "🔢 حداکثر دفعات مجاز استفاده از این کد (مثلاً <code>1</code> یا <code>100</code>):"
-    )
+    await state.update_data(dc_hours=hours)
+    await _ask_dc_max_uses(message, state)
+
+
+@router.callback_query(AdminStoreSG.dc_max_uses, F.data.startswith("dc_uses:"))
+async def cb_dc_max_uses(query: CallbackQuery, state: FSMContext):
+    uses = int(query.data.split(":")[1])
+    await state.update_data(dc_max_uses=max(1, uses))
+    await _ask_dc_first_only(query, state)
+    await query.answer()
 
 
 @router.message(AdminStoreSG.dc_max_uses)
 async def msg_dc_max_uses(message: Message, state: FSMContext):
-    raw = (message.text or "").strip()
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
     if not raw.isdigit() or int(raw) <= 0:
         await message.answer("⚠️ عدد صحیح مثبت وارد کنید.")
         return
     await state.update_data(dc_max_uses=int(raw))
-    await state.set_state(AdminStoreSG.dc_first_only)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ فقط خرید اول", callback_data="dc_fp:1"),
-                InlineKeyboardButton(text="🌐 همه خریدها", callback_data="dc_fp:0"),
-            ]
-        ]
-    )
-    await message.answer(
-        "آیا فقط مخصوص <b>اولین خرید</b> کاربران جدید باشد؟", reply_markup=kb, parse_mode="HTML"
-    )
+    await _ask_dc_first_only(message, state)
 
 
 @router.callback_query(AdminStoreSG.dc_first_only, F.data.startswith("dc_fp:"))
@@ -1415,24 +1766,25 @@ async def cb_dc_finalize(
     data = await state.get_data()
     await state.clear()
 
-    days = int(data["dc_days"])
+    hours = int(data.get("dc_hours", 0))
     now = datetime.now(timezone.utc)
-    valid_until = now + timedelta(days=days) if days > 0 else None
+    valid_until = now + timedelta(hours=hours) if hours > 0 else None
 
     dc = await discount_service.create_and_notify_discount(
         code=data["dc_code"],
         discount_type=data["dc_type"],
         value=int(data["dc_val"]),
-        valid_from=now if days > 0 else None,
+        valid_from=now if hours > 0 else None,
         valid_until=valid_until,
         max_uses=int(data["dc_max_uses"]),
-        owner_tg_id=data["dc_owner"],
+        owner_tg_id=data.get("dc_owner"),
+        target_config_type_id=data.get("dc_config_type_id"),
         is_first_purchase_only=fp_only,
     )
     await safe_edit_message(
         query,
-        text=f"✅ کد تخفیف <code>{dc.code}</code> ساخته شد"
-        + (" و پیام آن به کاربر ارسال گردید!" if dc.owner_tg_id else "!"),
+        text=f"✅ کد <code>{dc.code}</code> ساخته شد"
+        + (" و به کلاینت انتخاب‌شده ارسال گردید!" if dc.owner_tg_id else "!"),
         reply_markup=_back_to_admin_kb("adm:discounts"),
     )
     await query.answer()

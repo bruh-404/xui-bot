@@ -251,3 +251,57 @@ async def test_anti_spam_blocks_flood_and_toggles_and_exempts_admin(tmp_path):
         assert res_ok == "ok"
 
     await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_auth_middleware_added_admin_access_and_deactivation(tmp_path):
+    from aiogram.types import CallbackQuery
+
+    from bot.db.repository import AdminRepository
+    from bot.db.session import DatabaseManager
+
+    db_path = tmp_path / "added_admin_test.db"
+    manager = DatabaseManager(f"sqlite:///{db_path}")
+    await manager.init_db(super_admin_id=999999999)
+
+    async with manager.session() as session:
+        await AdminRepository(session).add_admin(
+            telegram_id=777888999,
+            role=AdminRole.ADMIN.value,
+            display_name="SubAdmin",
+            created_by=999999999,
+        )
+
+    middleware = AuthMiddleware(manager, super_admin_id=999999999)
+    sub_user = MagicMock(id=777888999, username="subadmin", full_name="SubAdmin")
+    mock_handler = AsyncMock(return_value="admin_ok")
+    mock_cb = MagicMock(spec=CallbackQuery)
+    mock_cb.data = "adm:discounts"
+    mock_cb.answer = AsyncMock()
+
+    data = {"event_from_user": sub_user}
+    res = await middleware(mock_handler, mock_cb, data)
+    assert res == "admin_ok"
+    assert data["is_admin"] is True
+    assert data["is_super_admin"] is False
+
+    super_kb = store_admin_dashboard_keyboard(is_super_admin=True)
+    sub_kb = store_admin_dashboard_keyboard(is_super_admin=False)
+    assert len(super_kb.inline_keyboard) == 6
+    assert len(sub_kb.inline_keyboard) == 6
+    assert any(b.callback_data == "adm:admins:1" for r in super_kb.inline_keyboard for b in r)
+    assert not any(b.callback_data == "adm:admins:1" for r in sub_kb.inline_keyboard for b in r)
+
+    async with manager.session() as session:
+        await AdminRepository(session).set_active(777888999, False)
+
+    mock_handler.reset_mock()
+    mock_cb.answer.reset_mock()
+    data2 = {"event_from_user": sub_user}
+    res_revoked = await middleware(mock_handler, mock_cb, data2)
+    assert res_revoked is None
+    assert data2["is_admin"] is False
+    mock_handler.assert_not_called()
+    mock_cb.answer.assert_called_once_with(texts_fa.ACCESS_DENIED, show_alert=True)
+
+    await manager.close()

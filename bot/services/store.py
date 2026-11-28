@@ -55,6 +55,7 @@ class StoreService:
         customer_tg_id: int,
         gross_price_toman: int,
         discount_code: str | None = None,
+        config_type_id: int | None = None,
     ) -> dict:
 
         async with self.db_manager.session() as session:
@@ -75,7 +76,11 @@ class StoreService:
                     err,
                     dc,
                 ) = await self.discount_service.validate_code_in_session(
-                    session, discount_code, cust, gross_price_toman
+                    session,
+                    discount_code,
+                    cust,
+                    gross_price_toman,
+                    config_type_id=config_type_id,
                 )
                 if not ok:
                     discount_err = err
@@ -234,7 +239,11 @@ class StoreService:
                         err,
                         dc,
                     ) = await self.discount_service.validate_code_in_session(
-                        session, discount_code, cust, gross_price_toman
+                        session,
+                        discount_code,
+                        cust,
+                        gross_price_toman,
+                        config_type_id=config_type_id,
                     )
                     if not ok:
                         raise StoreError("invalid_discount", err or "کد تخفیف معتبر نیست.")
@@ -296,7 +305,11 @@ class StoreService:
 
                     if discount_obj:
                         dc_reloaded = await self.discount_service.validate_code_in_session(
-                            session, discount_obj.code, cust, gross_price_toman
+                            session,
+                            discount_obj.code,
+                            cust,
+                            gross_price_toman,
+                            config_type_id=config_type_id,
                         )
                         if dc_reloaded[4]:
                             await self.discount_service.consume_discount_in_session(

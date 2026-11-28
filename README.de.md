@@ -39,12 +39,14 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 - Dediziertes Test-Account-System mit Auswahl einzelner Inbound-Teilmengen je Config-Typ, eigenem Volumen-, Zeit- und IP-Limit sowie globalem oder typabhängigem einmaligem/periodischem Cooldown.
 - Automatische Bereinigung abgelaufener Test-, Tunnel- und International-Accounts nach konfigurierbarer Aufbewahrungsfrist.
 
-### 3. Empfehlungsprogramm, Rabattcodes & Support
-- Einladungslinks mit Zählung geworbener Nutzer und kaufender Empfehlungen.
-- Meilenstein-Kampagnen mit optionaler Belohnungssperre bis zur Einlösung des aktiven Gutscheins sowie Erstkauf-, Prozent-, Festbetrags-, zeit- und kontogebundene Rabattcodes.
-- Einstellbarer Support-Kontakt direkt über das Admin-Menü.
+### 3. Empfehlungsprogramm, Erweiterte Rabattcodes & Gratis-Geschenke
+- Einladungslinks mit Zählung geworbener Nutzer und Meilenstein-Belohnungen (inkl. optionaler Sperre bis zur Einlösung des aktuellen Codes).
+- **Erweiterte Rabatt- & Geschenkcodes:** Unterstützt **Prozent-Rabatte (`%`)**, **Festbeträge (Toman)** sowie **kostenlosen Einmalkauf für einen bestimmten Config-Typ** (z. B. 1 Gratis-Paket vom Typ *International* mit `0 Toman` Belastung).
+- **Flexible Regeln & Zielgruppen:** Konfigurierbares **Zeitlimit** (nach Stunden wie `6h` oder Tagen `1d`, `7d`, `30d` bzw. unbegrenzt), **maximale Nutzeranzahl**, Erstkauf-Beschränkung und **Zuweisung an einen bestimmten Client** (per Telegram-ID, `@username`, Panel-Clientname, weitergeleiteter Nachricht oder Liste der letzten Nutzer) inkl. Code-Umschaltung und Löschung.
+- Rundsendungen (`text`, `photo`, `video`, `document`) und konfigurierbarer Support-Kontakt.
 
-### 4. Automatisierung, Kontingent-Durchsetzung & Lebenszyklus
+### 4. Multi-Admin-Verwaltung, Automatisierung & Lebenszyklus
+- **Admin-Verwaltung (`Super-Admin` + Sub-Admins):** Der Super-Admin kann direkt im Bot neue Admins hinzufügen (per ID, `@username` oder Weiterleitung), aktivieren/deaktivieren oder sicher entfernen. Sub-Admins verwalten Shop, Rabatte, Zahlungsbelege und Serverstatus, während Admin-Verwaltung und Periodenabschluss dem Super-Admin vorbehalten bleiben.
 - `APScheduler`-Hintergrundjobs prüfen alle 60 Sekunden den Gesamtverbrauch über gemeinsam genutzte `subId`-Clients und berücksichtigen dabei zuverlässig unbegrenzte `totalGB = 0`-Tarife.
 - Automatische Kundenwarnungen bei unter 24 Stunden Restlaufzeit oder weniger als 1 GB Restvolumen.
 

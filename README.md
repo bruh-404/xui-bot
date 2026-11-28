@@ -41,10 +41,12 @@ This project is a standalone management, storefront, and automation client built
 
 ### 3. Referrals, Discounts & Broadcasts
 - Built-in referral links tracking invited signups and successful referral purchases.
-- Milestone reward campaigns with optional reward lock until the user redeems their active bonus code, plus first-purchase, percentage, fixed-amount, date-bound, and account-bound discount codes.
+- Milestone reward campaigns with optional reward lock until the user redeems their active bonus code.
+- **Advanced Discount & Gift Codes:** Supports **percentage (`%`)**, **fixed Toman**, and **free-purchase gift codes scoped to a specific config type** (e.g., 1 free *International* subscription with `0 Toman` deducted from wallet). Codes support expiration by hours or days (`6h`, `1d`, `7d`, `30d`, unlimited), maximum user capacity limits, first-purchase-only rules, single-client targeting (via Telegram ID, `@username`, panel username, forwarded message, or recent-users picker), and inline code toggle/deletion.
 - Multi-type broadcast sender (`text`, `photo`, `video`, `document`) with delivery statistics and configurable support contact card.
 
-### 4. Automation, Quota Enforcement & Lifecycle
+### 4. Multi-Admin Access, Quota Enforcement & Lifecycle
+- **Admin Management (`Super Admin` + Sub-Admins):** The Super Admin can add sub-admins directly from the bot (by Telegram ID, `@username`, or forwarded message), toggle them active/inactive, or remove them (safely transferring ownership). Sub-admins gain access to storefront management, broadcast, receipt approval, discount creation, and server resource monitoring while only the Super Admin manages admins and closes billing periods.
 - `APScheduler` background jobs poll the panel every 60 seconds, aggregate traffic across clients sharing a `subId`, and enforce traffic/expiry caps safely without tripping over `totalGB = 0` unlimited plans.
 - Proactive customer notifications when remaining time drops under 24 hours or remaining data drops below 1 GB.
 - Automated post-expiry panel cleanup honoring per-config-type and test cleanup day settings.

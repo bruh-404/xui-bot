@@ -618,7 +618,13 @@ def test_config_types_keyboard(config_types: list) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def store_admin_dashboard_keyboard() -> InlineKeyboardMarkup:
+def store_admin_dashboard_keyboard(is_super_admin: bool = True) -> InlineKeyboardMarkup:
+    last_row = [InlineKeyboardButton(text=texts_fa.BTN_SERVER_STATUS, callback_data="adm:status")]
+    if is_super_admin:
+        last_row.append(
+            InlineKeyboardButton(text=texts_fa.BTN_ADMINS_MGMT, callback_data="adm:admins:1")
+        )
+    last_row.append(InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"))
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -654,9 +660,6 @@ def store_admin_dashboard_keyboard() -> InlineKeyboardMarkup:
                     text=texts_fa.BTN_RESET_BILLING, callback_data="adm:reset_billing"
                 ),
             ],
-            [
-                InlineKeyboardButton(text=texts_fa.BTN_SERVER_STATUS, callback_data="adm:status"),
-                InlineKeyboardButton(text=texts_fa.BTN_HOME, callback_data="nav:menu"),
-            ],
+            last_row,
         ]
     )

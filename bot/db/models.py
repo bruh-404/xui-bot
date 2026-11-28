@@ -75,6 +75,7 @@ class ReceiptStatus(StrEnum):
 class DiscountType(StrEnum):
     PERCENT = "percent"
     FIXED = "fixed"
+    FREE_CONFIG = "free_config"
 
 
 class ReferralMode(StrEnum):
@@ -420,6 +421,12 @@ class DiscountCode(Base):
     owner_tg_id: Mapped[int | None] = mapped_column(
         BigInteger,
         ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    target_config_type_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("config_types.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )

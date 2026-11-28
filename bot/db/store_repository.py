@@ -60,6 +60,19 @@ class CustomerRepository:
         res = await self.session.execute(stmt)
         return res.scalar_one_or_none()
 
+    async def get_by_username(self, username: str) -> Customer | None:
+        clean = username.strip().lstrip("@").lower()
+        if not clean:
+            return None
+        stmt = select(Customer).where(func.lower(Customer.username) == clean)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def list_recent(self, limit: int = 12) -> list[Customer]:
+        stmt = select(Customer).order_by(Customer.last_seen_at.desc()).limit(limit)
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
     async def upsert_on_start(
         self,
         telegram_id: int,
@@ -522,6 +535,7 @@ class DiscountRepository:
         valid_until: datetime | None = None,
         max_uses: int = 1,
         owner_tg_id: int | None = None,
+        target_config_type_id: int | None = None,
         is_first_purchase_only: bool = False,
         is_referral_reward: bool = False,
     ) -> DiscountCode:
@@ -535,12 +549,29 @@ class DiscountRepository:
             valid_until=valid_until,
             max_uses=max_uses,
             owner_tg_id=owner_tg_id,
+            target_config_type_id=target_config_type_id,
             is_first_purchase_only=is_first_purchase_only,
             is_referral_reward=is_referral_reward,
         )
         self.session.add(dc)
         await self.session.flush()
         return dc
+
+    async def toggle_active(self, discount_id: int) -> bool | None:
+        dc = await self.get_by_id(discount_id)
+        if not dc:
+            return None
+        dc.is_active = not dc.is_active
+        await self.session.flush()
+        return dc.is_active
+
+    async def delete(self, discount_id: int) -> bool:
+        dc = await self.get_by_id(discount_id)
+        if not dc:
+            return False
+        await self.session.delete(dc)
+        await self.session.flush()
+        return True
 
     async def get_by_code(self, code: str) -> DiscountCode | None:
         stmt = select(DiscountCode).where(DiscountCode.code == code.strip().upper())

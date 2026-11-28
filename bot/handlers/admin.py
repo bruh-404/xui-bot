@@ -50,9 +50,10 @@ async def handle_admin_panel(
     callback: CallbackQuery,
     is_super_admin: bool,
     state: FSMContext,
+    is_admin: bool = False,
 ) -> None:
 
-    if not is_super_admin:
+    if not (is_admin or is_super_admin):
         await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
         return
 
@@ -60,7 +61,7 @@ async def handle_admin_panel(
     await safe_edit_message(
         callback,
         texts_fa.ADMIN_PANEL_TITLE,
-        reply_markup=store_admin_dashboard_keyboard(),
+        reply_markup=store_admin_dashboard_keyboard(is_super_admin=is_super_admin),
     )
 
 
@@ -316,7 +317,11 @@ async def handle_add_admin_prompt(
     )
     await safe_edit_message(
         callback,
-        texts_fa.PROMPT_ADD_ADMIN,
+        "👤 <b>افزودن ادمین جدید</b>\n\n"
+        "یکی از موارد زیر را ارسال کنید:\n"
+        "• آیدی عددی تلگرام کاربر (مثلاً <code>123456789</code>)\n"
+        "• نام کاربری تلگرام کاربر (مثلاً <code>@username</code>، در صورت استارت ربات)\n"
+        "• یا یک پیام از آن کاربر به ربات فوروارد کنید:",
         reply_markup=cancel_kb,
     )
 
@@ -335,6 +340,8 @@ async def process_add_admin_input(
         await state.clear()
         return
 
+    from bot.db.store_repository import CustomerRepository
+
     target_id: int | None = None
     target_name: str | None = None
 
@@ -342,13 +349,29 @@ async def process_add_admin_input(
         target_id = message.forward_from.id
         target_name = message.forward_from.full_name or message.forward_from.username
     elif message.text:
-        text_clean = message.text.strip()
+        text_clean = message.text.strip().translate(
+            str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        )
         if text_clean.isdigit():
             target_id = int(text_clean)
-            target_name = f"Admin_{target_id}"
+            async with db_manager.session() as session:
+                cust = await CustomerRepository(session).get_by_id(target_id)
+            target_name = cust.full_name if cust else f"Admin_{target_id}"
+        elif text_clean.startswith("@") or text_clean.replace("_", "").isalnum():
+            async with db_manager.session() as session:
+                cust = await CustomerRepository(session).get_by_username(text_clean)
+            if cust:
+                target_id = cust.telegram_id
+                target_name = cust.full_name or cust.username
 
     if not target_id or target_id <= 0:
-        await message.answer(texts_fa.INVALID_TELEGRAM_ID)
+        await message.answer(
+            "❌ کاربر یافت نشد یا شناسه نامعتبر است. آیدی عددی تلگرام یا @username کاربر را ارسال کنید (کاربر در صورت جستجو با نام کاربری باید قبلاً ربات را استارت کرده باشد):"
+        )
+        return
+
+    if target_id == admin.telegram_id:
+        await message.answer("⚠️ شما هم‌اکنون مدیر اصلی ربات هستید.")
         return
 
     async with db_manager.session() as session:
@@ -366,11 +389,17 @@ async def process_add_admin_input(
             target=str(target_id),
             details=f"Added by super admin {admin.telegram_id}",
         )
+        all_admins = await admin_repo.list_all()
 
     await state.clear()
     await message.answer(
         texts_fa.ADMIN_ADDED_SUCCESS.format(id=target_id),
-        reply_markup=store_admin_dashboard_keyboard(),
+        reply_markup=admins_list_keyboard(
+            all_admins[:6],
+            super_admin_id=admin.telegram_id,
+            page=1,
+            total_pages=max(1, (len(all_admins) + 5) // 6),
+        ),
     )
 
 
@@ -574,9 +603,10 @@ async def handle_server_status(
     callback: CallbackQuery,
     is_super_admin: bool,
     panel_client: PanelClient,
+    is_admin: bool = False,
 ) -> None:
 
-    if not is_super_admin:
+    if not (is_admin or is_super_admin):
         await callback.answer(texts_fa.ACCESS_DENIED, show_alert=True)
         return
 

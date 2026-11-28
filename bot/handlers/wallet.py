@@ -106,6 +106,7 @@ async def msg_receive_topup_receipt(
     state: FSMContext,
     wallet_service: WalletService,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
     data = await state.get_data()
     amount = int(data.get("topup_amount", 0))
@@ -140,13 +141,13 @@ async def msg_receive_topup_receipt(
             if str(e) == "no_receipt_channel"
             else texts_fa.INTERNAL_ERROR
         )
-        await message.answer(msg, reply_markup=customer_menu_keyboard(is_super_admin))
+        await message.answer(msg, reply_markup=customer_menu_keyboard(is_admin or is_super_admin))
         return
 
     await state.clear()
     await message.answer(
         texts_fa.RECEIPT_SUBMITTED_OK.format(receipt_id=receipt.id),
-        reply_markup=customer_menu_keyboard(is_super_admin),
+        reply_markup=customer_menu_keyboard(is_admin or is_super_admin),
         parse_mode="HTML",
     )
 
@@ -156,8 +157,9 @@ async def cb_channel_accept_receipt(
     query: CallbackQuery,
     wallet_service: WalletService,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
-    if not is_super_admin:
+    if not (is_admin or is_super_admin):
         await query.answer(texts_fa.ACCESS_DENIED, show_alert=True)
         return
 
@@ -189,8 +191,9 @@ async def cb_channel_reject_receipt(
     query: CallbackQuery,
     wallet_service: WalletService,
     is_super_admin: bool = False,
+    is_admin: bool = False,
 ):
-    if not is_super_admin:
+    if not (is_admin or is_super_admin):
         await query.answer(texts_fa.ACCESS_DENIED, show_alert=True)
         return
 
