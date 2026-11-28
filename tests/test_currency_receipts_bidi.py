@@ -213,3 +213,93 @@ async def test_receipt_5_buttons_direct_order_oneshot_reply_price_edit_and_ban_u
         await CustomerRepository(session).set_blocked(5001, False)
 
     assert await mw(handler, cb, {"event_from_user": banned_user}) == "ok"
+
+
+@pytest.mark.asyncio
+async def test_in_channel_reply_and_edit_price_and_hash_divider_log(wallet_env):
+    from aiogram.types import Message
+
+    from bot.handlers.wallet import (
+        _PENDING_CHANNEL_ACTIONS,
+        cb_channel_edit_price_start,
+        cb_channel_reply_start,
+        on_channel_post_receipt_input,
+    )
+    from bot.services.wallet import append_receipt_action_log
+
+    log1 = append_receipt_action_log("رسید\n📊 وضعیت: ⏳ در انتظار بررسی", "💬 پاسخ ارسال شد")
+    assert "#############" in log1
+    assert log1.endswith("💬 پاسخ ارسال شد")
+    log2 = append_receipt_action_log(log1, "🚫 کاربر بن شد", status_replacement="🚫 بن شد")
+    assert log2.count("#############") == 1
+    assert "🚫 بن شد" in log2
+    assert "🚫 کاربر بن شد" in log2
+
+    db = wallet_env["db"]
+    bot = wallet_env["bot"]
+    wallet = wallet_env["wallet"]
+
+    async with db.session() as session:
+        await CustomerRepository(session).upsert_on_start(6001, "ch_user", "Channel User")
+
+    rcpt = await wallet.submit_receipt(
+        customer_tg_id=6001, amount_toman=200000, receipt_type="text", receipt_text="ref123"
+    )
+
+    ch_msg = MagicMock(spec=Message)
+    ch_msg.chat = SimpleNamespace(id=-100888777)
+    ch_msg.message_id = 555
+    ch_msg.photo = None
+    ch_msg.text = "💳 رسید #1\n📊 وضعیت: ⏳ در انتظار بررسی"
+    ch_msg.edit_reply_markup = AsyncMock()
+
+    q_reply = MagicMock(spec=CallbackQuery)
+    q_reply.data = f"rcpt:reply:{rcpt.id}"
+    q_reply.from_user = SimpleNamespace(id=900001)
+    q_reply.message = ch_msg
+    q_reply.answer = AsyncMock()
+
+    await cb_channel_reply_start(q_reply, wallet, is_super_admin=True)
+    assert -100888777 in _PENDING_CHANNEL_ACTIONS
+    assert _PENDING_CHANNEL_ACTIONS[-100888777]["mode"] == "reply"
+    ch_msg.edit_reply_markup.assert_awaited()
+
+    post_reply = MagicMock(spec=Message)
+    post_reply.chat = SimpleNamespace(id=-100888777)
+    post_reply.photo = None
+    post_reply.text = "رسید واضح نیست"
+    post_reply.bot = bot
+    post_reply.delete = AsyncMock()
+
+    await on_channel_post_receipt_input(post_reply, wallet)
+    assert -100888777 not in _PENDING_CHANNEL_ACTIONS
+    post_reply.delete.assert_awaited_once()
+    edited_txt = bot.edit_message_text.await_args.kwargs["text"]
+    assert "#############" in edited_txt
+    assert "رسید واضح نیست" in edited_txt
+
+    q_price = MagicMock(spec=CallbackQuery)
+    q_price.data = f"rcpt:edit_price:{rcpt.id}"
+    q_price.from_user = SimpleNamespace(id=900001)
+    q_price.message = ch_msg
+    q_price.answer = AsyncMock()
+
+    await cb_channel_edit_price_start(q_price, wallet, is_super_admin=True)
+    assert _PENDING_CHANNEL_ACTIONS[-100888777]["mode"] == "edit_price"
+
+    post_price = MagicMock(spec=Message)
+    post_price.chat = SimpleNamespace(id=-100888777)
+    post_price.photo = None
+    post_price.text = "160,000"
+    post_price.bot = bot
+    post_price.delete = AsyncMock()
+
+    await on_channel_post_receipt_input(post_price, wallet)
+    assert -100888777 not in _PENDING_CHANNEL_ACTIONS
+    edited_price_txt = bot.edit_message_text.await_args.kwargs["text"]
+    assert "#############" in edited_price_txt
+    assert "160,000" in edited_price_txt
+
+    async with db.session() as session:
+        c6001 = await CustomerRepository(session).get_by_id(6001)
+        assert c6001.wallet_balance == 160000

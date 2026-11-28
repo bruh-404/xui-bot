@@ -62,6 +62,39 @@ def receipt_resolved_keyboard(receipt_id: int) -> InlineKeyboardMarkup:
     )
 
 
+def receipt_input_mode_keyboard(receipt_id: int, mode: str) -> InlineKeyboardMarkup:
+    prompt_lbl = (
+        f"💬 پاسخ رسید #{receipt_id} را همینجا بفرستید..."
+        if mode == "reply"
+        else f"💰 مبلغ جدید (تومان) رسید #{receipt_id} را همینجا بفرستید..."
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=prompt_lbl, callback_data="noop")],
+            [InlineKeyboardButton(text="❌ انصراف", callback_data=f"rcpt:cancel:{receipt_id}")],
+        ]
+    )
+
+
+def append_receipt_action_log(
+    base_text: str,
+    action_line: str,
+    status_replacement: str | None = None,
+    max_len: int = 4096,
+) -> str:
+    updated = base_text or ""
+    if status_replacement and "⏳ در انتظار بررسی" in updated:
+        updated = updated.replace("⏳ در انتظار بررسی", status_replacement)
+    divider = "#############"
+    if divider in updated:
+        result = f"{updated}\n{action_line}"
+    else:
+        result = f"{updated}\n\n{divider}\n{action_line}"
+    if len(result) > max_len:
+        result = result[: max_len - 1] + "…"
+    return result
+
+
 class WalletService:
     def __init__(
         self,

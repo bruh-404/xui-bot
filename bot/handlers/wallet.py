@@ -1,9 +1,9 @@
 import logging
+from typing import Any
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 from bot.db.models import Customer, ReceiptStatus
@@ -11,7 +11,13 @@ from bot.db.session import DatabaseManager
 from bot.db.store_repository import CustomerRepository
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.store import StoreError, StoreService
-from bot.services.wallet import WalletService, receipt_resolved_keyboard
+from bot.services.wallet import (
+    WalletService,
+    append_receipt_action_log,
+    receipt_input_mode_keyboard,
+    receipt_resolved_keyboard,
+    receipt_review_keyboard,
+)
 from bot.ui.formatters import (
     CURRENCY_LABELS,
     format_currency_amount,
@@ -31,16 +37,13 @@ logger = logging.getLogger(__name__)
 
 router = Router(name="wallet_router")
 
+_PENDING_CHANNEL_ACTIONS: dict[int, dict[str, Any]] = {}
+
 
 class WalletTopupSG(StatesGroup):
     waiting_amount = State()
     waiting_receipt = State()
     waiting_user_reply = State()
-
-
-class AdminReceiptSG(StatesGroup):
-    waiting_reply = State()
-    waiting_new_price = State()
 
 
 def _amount_example(currency: str, lang: str) -> str:
@@ -225,22 +228,66 @@ async def msg_receive_topup_receipt(
     )
 
 
-async def _edit_channel_receipt_status(
+async def _edit_channel_receipt_by_ref(
+    bot,
+    chat_id: int,
+    message_id: int,
+    is_photo: bool,
+    base_text: str,
+    action_line: str,
+    status_replacement: str | None = None,
+    reply_markup=None,
+) -> str:
+    max_len = 1024 if is_photo else 4096
+    updated = append_receipt_action_log(
+        base_text=base_text,
+        action_line=action_line,
+        status_replacement=status_replacement,
+        max_len=max_len,
+    )
+    try:
+        if is_photo:
+            await bot.edit_message_caption(
+                chat_id=chat_id,
+                message_id=message_id,
+                caption=updated,
+                reply_markup=reply_markup,
+                parse_mode="HTML",
+            )
+        else:
+            await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=updated,
+                reply_markup=reply_markup,
+                parse_mode="HTML",
+            )
+    except Exception as e:
+        logger.warning("Failed editing receipt message %s in chat %s: %s", message_id, chat_id, e)
+    return updated
+
+
+async def _edit_channel_receipt_message(
     message: Message | None,
-    new_status_text: str,
+    action_line: str,
+    status_replacement: str | None = None,
     reply_markup=None,
 ) -> None:
     if not message or not isinstance(message, Message):
         return
-    base = message.caption or message.text or ""
-    if "⏳ در انتظار بررسی" in base:
-        updated = base.replace("⏳ در انتظار بررسی", new_status_text)
-    else:
-        updated = f"{base}\n{new_status_text}"
+    is_photo = bool(message.photo)
+    base = message.caption if is_photo else (message.text or "")
+    max_len = 1024 if is_photo else 4096
+    updated = append_receipt_action_log(
+        base_text=base or "",
+        action_line=action_line,
+        status_replacement=status_replacement,
+        max_len=max_len,
+    )
     try:
-        if message.photo:
+        if is_photo:
             await message.edit_caption(
-                caption=updated[:1024], reply_markup=reply_markup, parse_mode="HTML"
+                caption=updated, reply_markup=reply_markup, parse_mode="HTML"
             )
         else:
             await message.edit_text(text=updated, reply_markup=reply_markup, parse_mode="HTML")
@@ -357,14 +404,25 @@ async def cb_channel_accept_receipt(
         await query.answer("⚠️ این رسید قبلاً بررسی شده یا یافت نشد.", show_alert=True)
         return
 
+    if query.message:
+        _PENDING_CHANNEL_ACTIONS.pop(query.message.chat.id, None)
+
     await query.answer(f"✅ تأیید شد! موجودی جدید: {new_bal:,} ت", show_alert=True)
     status_label = (
         "✅ تأیید شده و سفارش فعال شد"
         if is_direct_order
         else f"✅ تأیید شده (موجودی: {new_bal:,} ت)"
     )
-    await _edit_channel_receipt_status(
-        query.message, status_label, reply_markup=receipt_resolved_keyboard(receipt.id)
+    action_line = (
+        f"✅ تأیید شد — {receipt.amount_toman:,} تومان اعمال و سرویس فعال شد"
+        if is_direct_order
+        else f"✅ تأیید شد — {receipt.amount_toman:,} تومان به کیف پول واریز شد (موجودی: {new_bal:,} ت)"
+    )
+    await _edit_channel_receipt_message(
+        query.message,
+        action_line=action_line,
+        status_replacement=status_label,
+        reply_markup=receipt_resolved_keyboard(receipt.id),
     )
 
     if is_direct_order and store_service:
@@ -391,16 +449,94 @@ async def cb_channel_reject_receipt(
         await query.answer("⚠️ این رسید قبلاً بررسی شده یا یافت نشد.", show_alert=True)
         return
 
+    if query.message:
+        _PENDING_CHANNEL_ACTIONS.pop(query.message.chat.id, None)
+
     await query.answer("❌ رسید رد شد و به کاربر اطلاع داده شد.", show_alert=False)
-    await _edit_channel_receipt_status(
-        query.message, "❌ رد شده توسط ادمین", reply_markup=receipt_resolved_keyboard(receipt.id)
+    await _edit_channel_receipt_message(
+        query.message,
+        action_line="❌ رسید توسط ادمین رد شد",
+        status_replacement="❌ رد شده توسط ادمین",
+        reply_markup=receipt_resolved_keyboard(receipt.id),
     )
+
+
+async def _enter_in_channel_receipt_mode(
+    query: CallbackQuery,
+    wallet_service: WalletService,
+    mode: str,
+) -> None:
+    receipt_id = int(query.data.split(":")[2])
+    receipt = await wallet_service.get_receipt(receipt_id)
+    if not receipt:
+        await query.answer("⚠️ رسید یافت نشد.", show_alert=True)
+        return
+    if mode == "edit_price" and receipt.status != ReceiptStatus.PENDING.value:
+        await query.answer("⚠️ این رسید قبلاً بررسی شده است.", show_alert=True)
+        return
+    if not query.message or not isinstance(query.message, Message):
+        await query.answer("⚠️ پیام کانال در دسترس نیست.", show_alert=True)
+        return
+
+    chat_id = query.message.chat.id
+    is_photo = bool(query.message.photo)
+    base_text = (query.message.caption if is_photo else query.message.text) or ""
+    _PENDING_CHANNEL_ACTIONS[chat_id] = {
+        "mode": mode,
+        "receipt_id": receipt_id,
+        "customer_tg_id": receipt.customer_tg_id,
+        "admin_id": query.from_user.id,
+        "message_id": query.message.message_id,
+        "is_photo": is_photo,
+        "base_text": base_text,
+        "is_pending_receipt": receipt.status == ReceiptStatus.PENDING.value,
+    }
+    try:
+        await query.message.edit_reply_markup(
+            reply_markup=receipt_input_mode_keyboard(receipt_id, mode)
+        )
+    except Exception:
+        pass
+
+    toast = (
+        "💬 متن یا عکس پاسخ را همینجا در کانال بفرستید."
+        if mode == "reply"
+        else "💰 مبلغ واقعی واریزشده به تومان را همینجا در کانال بفرستید (مثلاً 150000)."
+    )
+    await query.answer(toast, show_alert=False)
 
 
 @router.callback_query(F.data.startswith("rcpt:reply:"))
 async def cb_channel_reply_start(
     query: CallbackQuery,
-    state: FSMContext,
+    wallet_service: WalletService,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+    lang: str = "fa",
+):
+    if not (is_admin or is_super_admin):
+        await query.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
+        return
+    await _enter_in_channel_receipt_mode(query, wallet_service, mode="reply")
+
+
+@router.callback_query(F.data.startswith("rcpt:edit_price:"))
+async def cb_channel_edit_price_start(
+    query: CallbackQuery,
+    wallet_service: WalletService,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+    lang: str = "fa",
+):
+    if not (is_admin or is_super_admin):
+        await query.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
+        return
+    await _enter_in_channel_receipt_mode(query, wallet_service, mode="edit_price")
+
+
+@router.callback_query(F.data.startswith("rcpt:cancel:"))
+async def cb_channel_cancel_mode(
+    query: CallbackQuery,
     wallet_service: WalletService,
     is_super_admin: bool = False,
     is_admin: bool = False,
@@ -411,66 +547,144 @@ async def cb_channel_reply_start(
         return
 
     receipt_id = int(query.data.split(":")[2])
+    if query.message:
+        _PENDING_CHANNEL_ACTIONS.pop(query.message.chat.id, None)
     receipt = await wallet_service.get_receipt(receipt_id)
-    if not receipt:
-        await query.answer("⚠️ رسید یافت نشد.", show_alert=True)
+    if receipt and receipt.status == ReceiptStatus.PENDING.value:
+        kb = receipt_review_keyboard(receipt.id, customer_tg_id=receipt.customer_tg_id)
+    else:
+        kb = receipt_resolved_keyboard(receipt_id)
+    if query.message and isinstance(query.message, Message):
+        try:
+            await query.message.edit_reply_markup(reply_markup=kb)
+        except Exception:
+            pass
+    await query.answer("❌ لغو شد.")
+
+
+async def _handle_in_channel_pending_input(
+    message: Message,
+    wallet_service: WalletService,
+) -> None:
+    chat_id = message.chat.id
+    pending = _PENDING_CHANNEL_ACTIONS.get(chat_id)
+    if not pending:
         return
 
-    admin_id = query.from_user.id
-    dm_state = FSMContext(
-        storage=state.storage,
-        key=StorageKey(bot_id=query.bot.id, chat_id=admin_id, user_id=admin_id),
-    )
-    await dm_state.set_state(AdminReceiptSG.waiting_reply)
-    await dm_state.update_data(reply_receipt_id=receipt_id)
-    try:
-        await query.bot.send_message(
-            chat_id=admin_id,
-            text=(
-                f"💬 <b>ارسال پیام به کاربر بابت رسید #{receipt_id}</b> "
-                f"(آیدی: <code>{receipt.customer_tg_id}</code>)\n\n"
-                "متن یا عکس پاسخ خود را همینجا ارسال کنید (کاربر می‌تواند فقط یک‌بار به این پیام شما پاسخ دهد):"
-            ),
-            reply_markup=cancel_keyboard(lang="fa"),
-            parse_mode="HTML",
+    mode = pending["mode"]
+    receipt_id = int(pending["receipt_id"])
+    admin_id = int(pending["admin_id"])
+    target_msg_id = int(pending["message_id"])
+    is_photo = bool(pending["is_photo"])
+    base_text = str(pending["base_text"])
+    cust_tg_id = int(pending["customer_tg_id"])
+
+    if mode == "reply":
+        photo_id = message.photo[-1].file_id if message.photo else None
+        text = message.caption if message.photo else (message.text or "").strip()
+        if not photo_id and not text:
+            return
+        _PENDING_CHANNEL_ACTIONS.pop(chat_id, None)
+        try:
+            await message.delete()
+        except Exception:
+            pass
+
+        ok, err = await wallet_service.send_admin_reply_to_user(
+            receipt_id=receipt_id,
+            admin_id=admin_id,
+            text=text,
+            photo_file_id=photo_id,
         )
-        await query.answer("📩 در پیوی ربات پیام خود را ارسال کنید.", show_alert=True)
-    except Exception:
-        await query.answer("⚠️ ابتدا در پیوی ربات /start بزنید.", show_alert=True)
+        receipt = await wallet_service.get_receipt(receipt_id)
+        restore_kb = (
+            receipt_review_keyboard(receipt_id, customer_tg_id=cust_tg_id)
+            if (receipt and receipt.status == ReceiptStatus.PENDING.value)
+            else receipt_resolved_keyboard(receipt_id)
+        )
+        if ok:
+            snippet = (text or "📷 تصویر").replace("\n", " ")[:120]
+            action_line = f"💬 پاسخ ادمین ارسال شد: «{snippet}»"
+        else:
+            action_line = f"⚠️ خطا در ارسال پاسخ: {err[:100]}"
+        await _edit_channel_receipt_by_ref(
+            bot=message.bot,
+            chat_id=chat_id,
+            message_id=target_msg_id,
+            is_photo=is_photo,
+            base_text=base_text,
+            action_line=action_line,
+            reply_markup=restore_kb,
+        )
+        return
+
+    if mode == "edit_price":
+        raw = (
+            (message.text or "")
+            .strip()
+            .replace(",", "")
+            .replace(" ", "")
+            .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        )
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        if not raw.isdigit() or int(raw) <= 0:
+            return
+
+        new_amount = int(raw)
+        _PENDING_CHANNEL_ACTIONS.pop(chat_id, None)
+        ok, new_bal, receipt = await wallet_service.approve_receipt(
+            receipt_id=receipt_id,
+            reviewer_id=admin_id,
+            override_amount_toman=new_amount,
+            notify_customer=True,
+        )
+        if not ok or not receipt:
+            await _edit_channel_receipt_by_ref(
+                bot=message.bot,
+                chat_id=chat_id,
+                message_id=target_msg_id,
+                is_photo=is_photo,
+                base_text=base_text,
+                action_line="⚠️ این رسید قبلاً بررسی شده بود",
+                reply_markup=receipt_resolved_keyboard(receipt_id),
+            )
+            return
+
+        await _edit_channel_receipt_by_ref(
+            bot=message.bot,
+            chat_id=chat_id,
+            message_id=target_msg_id,
+            is_photo=is_photo,
+            base_text=base_text,
+            action_line=f"✏️ تغییر قیمت انجام شد: {new_amount:,} تومان به کیف پول واریز شد (موجودی: {new_bal:,} ت)",
+            status_replacement=f"✅ تأیید با مبلغ اصلاح‌شده ({new_amount:,} ت)",
+            reply_markup=receipt_resolved_keyboard(receipt_id),
+        )
 
 
-@router.message(AdminReceiptSG.waiting_reply)
-async def msg_admin_send_receipt_reply(
+@router.channel_post()
+async def on_channel_post_receipt_input(
     message: Message,
-    state: FSMContext,
     wallet_service: WalletService,
 ):
-    data = await state.get_data()
-    receipt_id = int(data.get("reply_receipt_id", 0))
-    if not receipt_id or not message.from_user:
-        await state.clear()
+    if message.chat.id not in _PENDING_CHANNEL_ACTIONS:
         return
+    await _handle_in_channel_pending_input(message, wallet_service)
 
-    photo_id = message.photo[-1].file_id if message.photo else None
-    text = message.caption if message.photo else (message.text or "").strip()
-    if not photo_id and not text:
-        await message.answer("⚠️ لطفاً متن یا عکس ارسال کنید.")
+
+@router.message(F.chat.id.func(lambda cid: cid in _PENDING_CHANNEL_ACTIONS))
+async def on_group_message_receipt_input(
+    message: Message,
+    wallet_service: WalletService,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+):
+    if not (is_admin or is_super_admin):
         return
-
-    await state.clear()
-    ok, err = await wallet_service.send_admin_reply_to_user(
-        receipt_id=receipt_id,
-        admin_id=message.from_user.id,
-        text=text,
-        photo_file_id=photo_id,
-    )
-    if ok:
-        await message.answer(
-            f"✅ پیام شما بابت رسید <b>#{receipt_id}</b> برای کاربر ارسال شد (کاربر یک‌بار اجازهٔ پاسخ دارد).",
-            parse_mode="HTML",
-        )
-    else:
-        await message.answer(f"❌ {err}")
+    await _handle_in_channel_pending_input(message, wallet_service)
 
 
 @router.callback_query(F.data.startswith("rcpt_ureply:"))
@@ -543,113 +757,6 @@ async def msg_user_send_receipt_reply(
     )
 
 
-@router.callback_query(F.data.startswith("rcpt:edit_price:"))
-async def cb_channel_edit_price_start(
-    query: CallbackQuery,
-    state: FSMContext,
-    wallet_service: WalletService,
-    is_super_admin: bool = False,
-    is_admin: bool = False,
-    lang: str = "fa",
-):
-    if not (is_admin or is_super_admin):
-        await query.answer(tr(lang, "ACCESS_DENIED"), show_alert=True)
-        return
-
-    receipt_id = int(query.data.split(":")[2])
-    receipt = await wallet_service.get_receipt(receipt_id)
-    if not receipt or receipt.status != ReceiptStatus.PENDING.value:
-        await query.answer("⚠️ این رسید قبلاً بررسی شده یا یافت نشد.", show_alert=True)
-        return
-
-    admin_id = query.from_user.id
-    dm_state = FSMContext(
-        storage=state.storage,
-        key=StorageKey(bot_id=query.bot.id, chat_id=admin_id, user_id=admin_id),
-    )
-    await dm_state.set_state(AdminReceiptSG.waiting_new_price)
-    await dm_state.update_data(
-        edit_receipt_id=receipt_id,
-        edit_channel_id=receipt.channel_id,
-        edit_channel_msg_id=receipt.channel_message_id,
-        edit_is_photo=receipt.receipt_type == "photo",
-    )
-    try:
-        await query.bot.send_message(
-            chat_id=admin_id,
-            text=(
-                f"✏️ <b>تغییر مبلغ و واریز به کیف پول (رسید #{receipt_id})</b>\n\n"
-                f"💰 مبلغ مورد انتظار قبلی: <b>{receipt.expected_amount_toman:,} تومان</b>\n\n"
-                "مبلغ <b>واقعی واریزشده</b> را به <b>تومان</b> وارد کنید تا دقیقاً همین مبلغ به کیف پول کاربر واریز شود (مثلاً <code>150000</code>):"
-            ),
-            reply_markup=cancel_keyboard(lang="fa"),
-            parse_mode="HTML",
-        )
-        await query.answer("📩 مبلغ واقعی را در پیوی ربات ارسال کنید.", show_alert=True)
-    except Exception:
-        await query.answer("⚠️ ابتدا در پیوی ربات /start بزنید.", show_alert=True)
-
-
-@router.message(AdminReceiptSG.waiting_new_price)
-async def msg_admin_edit_receipt_price(
-    message: Message,
-    state: FSMContext,
-    wallet_service: WalletService,
-):
-    raw = (
-        (message.text or "")
-        .strip()
-        .replace(",", "")
-        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-    )
-    if not raw.isdigit() or int(raw) <= 0:
-        await message.answer("⚠️ لطفاً یک مبلغ صحیح مثبت به تومان وارد کنید.")
-        return
-
-    new_amount = int(raw)
-    data = await state.get_data()
-    receipt_id = int(data.get("edit_receipt_id", 0))
-    await state.clear()
-
-    ok, new_bal, receipt = await wallet_service.approve_receipt(
-        receipt_id=receipt_id,
-        reviewer_id=message.from_user.id,
-        override_amount_toman=new_amount,
-        notify_customer=True,
-    )
-    if not ok or not receipt:
-        await message.answer("⚠️ این رسید قبلاً بررسی شده یا یافت نشد.")
-        return
-
-    await message.answer(
-        f"✅ رسید <b>#{receipt_id}</b> با مبلغ اصلاح‌شده <b>{new_amount:,} تومان</b> تأیید و به کیف پول کاربر واریز شد.\n"
-        f"👛 موجودی جدید کاربر: <b>{new_bal:,} تومان</b>",
-        parse_mode="HTML",
-    )
-    ch_id = data.get("edit_channel_id")
-    ch_msg_id = data.get("edit_channel_msg_id")
-    if ch_id and ch_msg_id and message.bot:
-        status_note = (
-            f"✅ تأیید با مبلغ اصلاح‌شده: <b>{new_amount:,} تومان</b> "
-            f"(واریز به کیف پول — موجودی: {new_bal:,} ت)"
-        )
-        try:
-            await message.bot.send_message(
-                chat_id=ch_id,
-                text=f"✏️ رسید <b>#{receipt_id}</b>: {status_note}",
-                reply_to_message_id=ch_msg_id,
-                reply_markup=receipt_resolved_keyboard(receipt_id),
-                parse_mode="HTML",
-            )
-            await message.bot.edit_message_reply_markup(
-                chat_id=ch_id,
-                message_id=ch_msg_id,
-                reply_markup=receipt_resolved_keyboard(receipt_id),
-            )
-        except Exception:
-            pass
-
-
 @router.callback_query(F.data.startswith("rcpt:ban:"))
 async def cb_channel_ban_user(
     query: CallbackQuery,
@@ -673,7 +780,13 @@ async def cb_channel_ban_user(
         await query.answer(err, show_alert=True)
         return
 
+    if query.message:
+        _PENDING_CHANNEL_ACTIONS.pop(query.message.chat.id, None)
+
     await query.answer("🚫 کاربر بن شد و دسترسی او به ربات قطع گردید.", show_alert=True)
-    await _edit_channel_receipt_status(
-        query.message, "🚫 کاربر توسط ادمین بن شد", reply_markup=None
+    await _edit_channel_receipt_message(
+        query.message,
+        action_line=f"🚫 کاربر (<code>{target_tg_id}</code>) توسط ادمین بن شد",
+        status_replacement="🚫 کاربر بن شد",
+        reply_markup=None,
     )
