@@ -422,6 +422,7 @@ class PaymentReceipt(Base):
     reply_prompt_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     channel_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    channel_message_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String(32), default=ReceiptStatus.PENDING.value, nullable=False, index=True
     )

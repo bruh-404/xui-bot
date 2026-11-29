@@ -137,6 +137,10 @@ class WalletService:
         async with self.db_manager.session() as session:
             return await ReceiptRepository(session).get_by_id(receipt_id)
 
+    async def save_receipt_message_text(self, receipt_id: int, message_text: str) -> None:
+        async with self.db_manager.session() as session:
+            await ReceiptRepository(session).set_channel_message_text(receipt_id, message_text)
+
     async def submit_receipt(
         self,
         customer_tg_id: int,
@@ -223,24 +227,26 @@ class WalletService:
         if self.bot and channel_id:
             kb = receipt_review_keyboard(receipt.id, customer_tg_id=customer_tg_id)
             if receipt_type == "photo" and receipt_file_id:
+                sent_body = caption[:1024]
                 sent = await self.bot.send_photo(
                     chat_id=channel_id,
                     photo=receipt_file_id,
-                    caption=caption[:1024],
+                    caption=sent_body,
                     reply_markup=kb,
                     parse_mode="HTML",
                 )
             else:
+                sent_body = caption
                 sent = await self.bot.send_message(
                     chat_id=channel_id,
-                    text=caption,
+                    text=sent_body,
                     reply_markup=kb,
                     parse_mode="HTML",
                 )
 
             async with self.db_manager.session() as session:
                 await ReceiptRepository(session).set_channel_message(
-                    receipt.id, channel_id, sent.message_id
+                    receipt.id, channel_id, sent.message_id, message_text=sent_body
                 )
 
         return receipt
@@ -479,9 +485,15 @@ class WalletService:
             settings = await BotSettingsRepository(session).get()
             channel_id = receipt.channel_id or settings.receipt_channel_id
             orig_msg_id = receipt.channel_message_id
+            orig_msg_text = receipt.channel_message_text
+            orig_is_photo = receipt.receipt_type == "photo" and bool(receipt.receipt_file_id)
+            orig_status = receipt.status
             prompt_msg_id = receipt.reply_prompt_msg_id
             cust_name = cust.full_name if cust else str(user_tg_id)
             cust_username = f"@{cust.username}" if (cust and cust.username) else "بدون یوزرنیم"
+            exp_amt = receipt.expected_amount_toman or receipt.amount_toman
+            cust_bal = cust.wallet_balance if cust else 0
+            orig_note = receipt.receipt_text
 
         if self.bot and prompt_msg_id:
             try:
@@ -492,46 +504,100 @@ class WalletService:
                 pass
 
         if self.bot and channel_id:
-            kb = receipt_resolved_keyboard(receipt_id)
-            header = (
-                f"📩 <b>پاسخ کاربر دربارهٔ رسید #{receipt_id}</b>\n"
-                f"👤 کاربر: <b>{cust_name}</b> ({cust_username}) [<code>{user_tg_id}</code>]"
-            )
-            full_text = f"{header}\n\n💬 {text}" if text else header
-            try:
+            clean_txt = (text or "").replace("\n", " ").strip()
+            if photo_file_id and clean_txt:
+                action_line = f"👤 کاربر: 📷 تصویر — «{html.escape(clean_txt[:140])}»"
+            elif photo_file_id:
+                action_line = "👤 کاربر: 📷 تصویر پیوست ارسال کرد"
+            else:
+                action_line = f"👤 کاربر: «{html.escape(clean_txt[:180])}»"
+
+            if orig_msg_id:
+                base_text = orig_msg_text
+                if not base_text:
+                    st_line = (
+                        "⏳ در انتظار بررسی"
+                        if orig_status == ReceiptStatus.PENDING.value
+                        else (
+                            "✅ تأیید شده"
+                            if orig_status == ReceiptStatus.APPROVED.value
+                            else "❌ رد شده"
+                        )
+                    )
+                    base_text = (
+                        f"💳 <b>رسید (#{receipt_id})</b>\n\n"
+                        f"👤 کاربر: <b>{html.escape(cust_name)}</b> ({cust_username})\n"
+                        f"🆔 آیدی عددی: <code>{user_tg_id}</code>\n"
+                        f"💰 مبلغ مورد انتظار واریز: <b>{exp_amt:,} تومان</b>\n"
+                        f"👛 موجودی فعلی کیف پول: <b>{cust_bal:,} تومان</b>\n"
+                        f"📊 وضعیت: {st_line}"
+                    )
+                    if orig_note:
+                        base_text += f"\n\n📝 <b>توضیح/متن رسید کاربر:</b>\n<code>{html.escape(orig_note[:450])}</code>"
+
+                max_len = 1024 if orig_is_photo else 4096
+                updated = append_receipt_action_log(
+                    base_text=base_text,
+                    action_line=action_line,
+                    max_len=max_len,
+                )
+                keep_kb = (
+                    receipt_review_keyboard(receipt_id, customer_tg_id=user_tg_id)
+                    if orig_status == ReceiptStatus.PENDING.value
+                    else receipt_resolved_keyboard(receipt_id)
+                )
+                edited_ok = False
+                try:
+                    if orig_is_photo:
+                        await self.bot.edit_message_caption(
+                            chat_id=channel_id,
+                            message_id=orig_msg_id,
+                            caption=updated,
+                            reply_markup=keep_kb,
+                            parse_mode="HTML",
+                        )
+                    else:
+                        await self.bot.edit_message_text(
+                            chat_id=channel_id,
+                            message_id=orig_msg_id,
+                            text=updated,
+                            reply_markup=keep_kb,
+                            parse_mode="HTML",
+                        )
+                    edited_ok = True
+                except Exception as e:
+                    logger.warning(
+                        "Failed appending user reply to receipt message %s in chat %s: %s",
+                        orig_msg_id,
+                        channel_id,
+                        e,
+                    )
+
+                if edited_ok:
+                    async with self.db_manager.session() as session:
+                        await ReceiptRepository(session).set_channel_message_text(
+                            receipt_id, updated
+                        )
+
                 if photo_file_id:
-                    await self.bot.send_photo(
-                        chat_id=channel_id,
-                        photo=photo_file_id,
-                        caption=full_text[:1024],
-                        reply_markup=kb,
-                        reply_to_message_id=orig_msg_id,
-                        parse_mode="HTML",
-                    )
-                else:
-                    await self.bot.send_message(
-                        chat_id=channel_id,
-                        text=full_text,
-                        reply_markup=kb,
-                        reply_to_message_id=orig_msg_id,
-                        parse_mode="HTML",
-                    )
-            except Exception:
-                if photo_file_id:
-                    await self.bot.send_photo(
-                        chat_id=channel_id,
-                        photo=photo_file_id,
-                        caption=full_text[:1024],
-                        reply_markup=kb,
-                        parse_mode="HTML",
-                    )
-                else:
-                    await self.bot.send_message(
-                        chat_id=channel_id,
-                        text=full_text,
-                        reply_markup=kb,
-                        parse_mode="HTML",
-                    )
+                    photo_cap = f"📷 تصویر پیوست کاربر برای رسید #{receipt_id}"
+                    if clean_txt:
+                        photo_cap += f"\n💬 {html.escape(clean_txt[:400])}"
+                    try:
+                        await self.bot.send_photo(
+                            chat_id=channel_id,
+                            photo=photo_file_id,
+                            caption=photo_cap[:1024],
+                            reply_to_message_id=orig_msg_id,
+                            parse_mode="HTML",
+                        )
+                    except Exception:
+                        await self.bot.send_photo(
+                            chat_id=channel_id,
+                            photo=photo_file_id,
+                            caption=photo_cap[:1024],
+                            parse_mode="HTML",
+                        )
         return True, ""
 
     async def ban_customer_from_receipt(

@@ -296,8 +296,19 @@ async def test_in_group_reply_and_edit_price_and_underscore_divider_log(wallet_e
     assert "____________" in edited_cap
     assert "رسید واضح نیست" in edited_cap
 
-    grp_photo_msg.caption = edited_cap
-    grp_photo_msg.html_text = edited_cap
+    send_msg_before = bot.send_message.await_count
+    ok_u, _ = await wallet.submit_user_reply_to_channel(
+        rcpt.id, reply_round=1, user_tg_id=6001, text="الان واضح‌تر می‌فرستم"
+    )
+    assert ok_u is True
+    assert bot.send_message.await_count == send_msg_before
+    after_user_cap = bot.edit_message_caption.await_args.kwargs["caption"]
+    assert after_user_cap.count("____________") == 1
+    assert "رسید واضح نیست" in after_user_cap
+    assert "الان واضح‌تر می‌فرستم" in after_user_cap
+
+    grp_photo_msg.caption = after_user_cap
+    grp_photo_msg.html_text = after_user_cap
 
     q_price = MagicMock(spec=CallbackQuery)
     q_price.data = f"rcpt:edit_price:{rcpt.id}"

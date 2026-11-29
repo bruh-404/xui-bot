@@ -523,11 +523,24 @@ class ReceiptRepository:
         res = await self.session.execute(stmt)
         return res.scalar_one_or_none()
 
-    async def set_channel_message(self, receipt_id: int, channel_id: int, message_id: int) -> None:
+    async def set_channel_message(
+        self,
+        receipt_id: int,
+        channel_id: int,
+        message_id: int,
+        message_text: str | None = None,
+    ) -> None:
+        values: dict = {"channel_id": channel_id, "channel_message_id": message_id}
+        if message_text is not None:
+            values["channel_message_text"] = message_text
+        stmt = update(PaymentReceipt).where(PaymentReceipt.id == receipt_id).values(**values)
+        await self.session.execute(stmt)
+
+    async def set_channel_message_text(self, receipt_id: int, message_text: str) -> None:
         stmt = (
             update(PaymentReceipt)
             .where(PaymentReceipt.id == receipt_id)
-            .values(channel_id=channel_id, channel_message_id=message_id)
+            .values(channel_message_text=message_text)
         )
         await self.session.execute(stmt)
 

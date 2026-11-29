@@ -240,6 +240,8 @@ async def _edit_channel_receipt_by_ref(
     action_line: str,
     status_replacement: str | None = None,
     reply_markup=None,
+    wallet_service: WalletService | None = None,
+    receipt_id: int | None = None,
 ) -> str:
     max_len = 1024 if is_photo else 4096
     updated = append_receipt_action_log(
@@ -267,6 +269,8 @@ async def _edit_channel_receipt_by_ref(
             )
     except Exception as e:
         logger.warning("Failed editing receipt message %s in chat %s: %s", message_id, chat_id, e)
+    if wallet_service and receipt_id:
+        await wallet_service.save_receipt_message_text(receipt_id, updated)
     return updated
 
 
@@ -284,6 +288,8 @@ async def _edit_channel_receipt_message(
     action_line: str,
     status_replacement: str | None = None,
     reply_markup=None,
+    wallet_service: WalletService | None = None,
+    receipt_id: int | None = None,
 ) -> None:
     if not message or not isinstance(message, Message):
         return
@@ -305,6 +311,8 @@ async def _edit_channel_receipt_message(
             await message.edit_text(text=updated, reply_markup=reply_markup, parse_mode="HTML")
     except Exception:
         pass
+    if wallet_service and receipt_id:
+        await wallet_service.save_receipt_message_text(receipt_id, updated)
 
 
 async def _fulfill_direct_order_after_approval(
@@ -469,6 +477,8 @@ async def cb_channel_accept_receipt(
         action_line=action_line,
         status_replacement=status_label,
         reply_markup=receipt_resolved_keyboard(receipt.id),
+        wallet_service=wallet_service,
+        receipt_id=receipt.id,
     )
 
     if is_direct_order and store_service:
@@ -504,6 +514,8 @@ async def cb_channel_reject_receipt(
         action_line="❌ رسید توسط ادمین رد شد",
         status_replacement="❌ رد شده توسط ادمین",
         reply_markup=receipt_resolved_keyboard(receipt.id),
+        wallet_service=wallet_service,
+        receipt_id=receipt.id,
     )
 
 
@@ -651,7 +663,7 @@ async def _handle_in_channel_pending_input(
         if ok:
             raw_snippet = (text or "📷 تصویر").replace("\n", " ")[:120]
             snippet = html.escape(raw_snippet)
-            action_line = f"💬 پاسخ ادمین ارسال شد: «{snippet}»"
+            action_line = f"👨‍💼 ادمین: «{snippet}»"
         else:
             action_line = f"⚠️ خطا در ارسال پاسخ: {html.escape(err[:100])}"
         await _edit_channel_receipt_by_ref(
@@ -662,6 +674,8 @@ async def _handle_in_channel_pending_input(
             base_text=base_text,
             action_line=action_line,
             reply_markup=restore_kb,
+            wallet_service=wallet_service,
+            receipt_id=receipt_id,
         )
         return
 
@@ -697,6 +711,8 @@ async def _handle_in_channel_pending_input(
                 base_text=base_text,
                 action_line="⚠️ این رسید قبلاً بررسی شده بود",
                 reply_markup=receipt_resolved_keyboard(receipt_id),
+                wallet_service=wallet_service,
+                receipt_id=receipt_id,
             )
             return
 
@@ -709,6 +725,8 @@ async def _handle_in_channel_pending_input(
             action_line=f"✏️ تغییر قیمت انجام شد: {new_amount:,} تومان به کیف پول واریز شد (موجودی: {new_bal:,} ت)",
             status_replacement=f"✅ تأیید با مبلغ اصلاح‌شده ({new_amount:,} ت)",
             reply_markup=receipt_resolved_keyboard(receipt_id),
+            wallet_service=wallet_service,
+            receipt_id=receipt_id,
         )
 
 
@@ -839,4 +857,6 @@ async def cb_channel_ban_user(
         action_line=f"🚫 کاربر (<code>{target_tg_id}</code>) توسط ادمین بن شد",
         status_replacement="🚫 کاربر بن شد",
         reply_markup=None,
+        wallet_service=wallet_service,
+        receipt_id=receipt_id,
     )
