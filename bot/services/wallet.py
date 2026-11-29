@@ -1,3 +1,4 @@
+import html
 import logging
 from typing import TYPE_CHECKING
 
@@ -62,11 +63,14 @@ def receipt_resolved_keyboard(receipt_id: int) -> InlineKeyboardMarkup:
     )
 
 
+RECEIPT_LOG_DIVIDER = "____________"
+
+
 def receipt_input_mode_keyboard(receipt_id: int, mode: str) -> InlineKeyboardMarkup:
     prompt_lbl = (
-        f"💬 پاسخ رسید #{receipt_id} را همینجا بفرستید..."
+        f"💬 پاسخ رسید #{receipt_id} را همینجا در گروه بفرستید..."
         if mode == "reply"
-        else f"💰 مبلغ جدید (تومان) رسید #{receipt_id} را همینجا بفرستید..."
+        else f"💰 مبلغ جدید (تومان) رسید #{receipt_id} را همینجا در گروه بفرستید..."
     )
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -85,14 +89,21 @@ def append_receipt_action_log(
     updated = base_text or ""
     if status_replacement and "⏳ در انتظار بررسی" in updated:
         updated = updated.replace("⏳ در انتظار بررسی", status_replacement)
-    divider = "#############"
+    divider = RECEIPT_LOG_DIVIDER
     if divider in updated:
         result = f"{updated}\n{action_line}"
     else:
         result = f"{updated}\n\n{divider}\n{action_line}"
-    if len(result) > max_len:
-        result = result[: max_len - 1] + "…"
-    return result
+    if len(result) <= max_len:
+        return result
+
+    if divider in result:
+        head, tail = result.split(divider, 1)
+        tail_block = f"\n{divider}{tail}"
+        if len(tail_block) < max_len - 16:
+            keep_head = max_len - len(tail_block) - 1
+            return f"{head.rstrip()[:keep_head]}…{tail_block}"
+    return result[: max_len - 1] + "…"
 
 
 class WalletService:
@@ -193,10 +204,11 @@ class WalletService:
             disp = format_currency_amount(exp_amt, cust_curr, eur_rate, usd_rate, lang="en")
             curr_note = f" ({disp})"
 
-        order_line = f"\n📦 سفارش: <b>{order_label}</b>" if order_label else ""
+        order_line = f"\n📦 سفارش: <b>{html.escape(order_label)}</b>" if order_label else ""
+        safe_cust_name = html.escape(cust_name)
         caption = (
             f"{title_line}\n\n"
-            f"👤 کاربر: <b>{cust_name}</b> ({cust_username})\n"
+            f"👤 کاربر: <b>{safe_cust_name}</b> ({cust_username})\n"
             f"🆔 آیدی عددی: <code>{customer_tg_id}</code>"
             f"{order_line}\n"
             f"💰 مبلغ مورد انتظار واریز: <b>{exp_amt:,} تومان</b>{curr_note}\n"
@@ -204,7 +216,9 @@ class WalletService:
             f"📊 وضعیت: ⏳ در انتظار بررسی"
         )
         if receipt_text:
-            caption += f"\n\n📝 <b>توضیح/متن رسید کاربر:</b>\n<code>{receipt_text[:900]}</code>"
+            max_note = 450 if receipt_type == "photo" else 900
+            safe_receipt_text = html.escape(receipt_text[:max_note])
+            caption += f"\n\n📝 <b>توضیح/متن رسید کاربر:</b>\n<code>{safe_receipt_text}</code>"
 
         if self.bot and channel_id:
             kb = receipt_review_keyboard(receipt.id, customer_tg_id=customer_tg_id)

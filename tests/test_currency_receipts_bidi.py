@@ -219,24 +219,32 @@ async def test_receipt_5_buttons_direct_order_oneshot_reply_price_edit_and_ban_u
 
 
 @pytest.mark.asyncio
-async def test_in_channel_reply_and_edit_price_and_hash_divider_log(wallet_env):
+async def test_in_group_reply_and_edit_price_and_underscore_divider_log(wallet_env):
     from aiogram.types import Message
 
+    from bot.handlers.admin_store import verify_receipt_group
     from bot.handlers.wallet import (
         _PENDING_CHANNEL_ACTIONS,
         cb_channel_edit_price_start,
         cb_channel_reply_start,
-        on_channel_post_receipt_input,
+        on_group_message_receipt_input,
     )
-    from bot.services.wallet import append_receipt_action_log
+    from bot.services.wallet import RECEIPT_LOG_DIVIDER, append_receipt_action_log
 
+    assert RECEIPT_LOG_DIVIDER == "____________"
     log1 = append_receipt_action_log("رسید\n📊 وضعیت: ⏳ در انتظار بررسی", "💬 پاسخ ارسال شد")
-    assert "#############" in log1
+    assert "____________" in log1
     assert log1.endswith("💬 پاسخ ارسال شد")
     log2 = append_receipt_action_log(log1, "🚫 کاربر بن شد", status_replacement="🚫 بن شد")
-    assert log2.count("#############") == 1
+    assert log2.count("____________") == 1
     assert "🚫 بن شد" in log2
     assert "🚫 کاربر بن شد" in log2
+
+    long_base = "توضیح طولانی کاربر " + ("الف" * 1100)
+    capped = append_receipt_action_log(long_base, "✏️ تغییر قیمت انجام شد", max_len=1024)
+    assert len(capped) <= 1024
+    assert "____________" in capped
+    assert "✏️ تغییر قیمت انجام شد" in capped
 
     db = wallet_env["db"]
     bot = wallet_env["bot"]
@@ -246,66 +254,106 @@ async def test_in_channel_reply_and_edit_price_and_hash_divider_log(wallet_env):
         await CustomerRepository(session).upsert_on_start(6001, "ch_user", "Channel User")
 
     rcpt = await wallet.submit_receipt(
-        customer_tg_id=6001, amount_toman=200000, receipt_type="text", receipt_text="ref123"
+        customer_tg_id=6001,
+        amount_toman=200000,
+        receipt_type="photo",
+        receipt_file_id="ph_1",
+        receipt_text="واریز شد",
     )
 
-    ch_msg = MagicMock(spec=Message)
-    ch_msg.chat = SimpleNamespace(id=-100888777)
-    ch_msg.message_id = 555
-    ch_msg.photo = None
-    ch_msg.text = "💳 رسید #1\n📊 وضعیت: ⏳ در انتظار بررسی"
-    ch_msg.edit_reply_markup = AsyncMock()
+    grp_photo_msg = MagicMock(spec=Message)
+    grp_photo_msg.chat = SimpleNamespace(id=-100888777, type="supergroup")
+    grp_photo_msg.message_id = 555
+    grp_photo_msg.photo = [SimpleNamespace(file_id="ph_1")]
+    grp_photo_msg.caption = "💳 رسید #1\n📊 وضعیت: ⏳ در انتظار بررسی\n\n📝 توضیح:\nواریز شد"
+    grp_photo_msg.html_text = grp_photo_msg.caption
+    grp_photo_msg.edit_reply_markup = AsyncMock()
 
     q_reply = MagicMock(spec=CallbackQuery)
     q_reply.data = f"rcpt:reply:{rcpt.id}"
     q_reply.from_user = SimpleNamespace(id=900001)
-    q_reply.message = ch_msg
+    q_reply.message = grp_photo_msg
     q_reply.answer = AsyncMock()
 
     await cb_channel_reply_start(q_reply, wallet, is_super_admin=True)
     assert -100888777 in _PENDING_CHANNEL_ACTIONS
     assert _PENDING_CHANNEL_ACTIONS[-100888777]["mode"] == "reply"
-    ch_msg.edit_reply_markup.assert_awaited()
+    assert _PENDING_CHANNEL_ACTIONS[-100888777]["is_photo"] is True
+    grp_photo_msg.edit_reply_markup.assert_awaited()
 
     post_reply = MagicMock(spec=Message)
-    post_reply.chat = SimpleNamespace(id=-100888777)
+    post_reply.chat = SimpleNamespace(id=-100888777, type="supergroup")
+    post_reply.sender_chat = None
     post_reply.photo = None
     post_reply.text = "رسید واضح نیست"
     post_reply.bot = bot
     post_reply.delete = AsyncMock()
 
-    await on_channel_post_receipt_input(post_reply, wallet)
+    await on_group_message_receipt_input(post_reply, wallet, is_super_admin=True)
     assert -100888777 not in _PENDING_CHANNEL_ACTIONS
     post_reply.delete.assert_awaited_once()
-    edited_txt = bot.edit_message_text.await_args.kwargs["text"]
-    assert "#############" in edited_txt
-    assert "رسید واضح نیست" in edited_txt
+    edited_cap = bot.edit_message_caption.await_args.kwargs["caption"]
+    assert "____________" in edited_cap
+    assert "رسید واضح نیست" in edited_cap
+
+    grp_photo_msg.caption = edited_cap
+    grp_photo_msg.html_text = edited_cap
 
     q_price = MagicMock(spec=CallbackQuery)
     q_price.data = f"rcpt:edit_price:{rcpt.id}"
     q_price.from_user = SimpleNamespace(id=900001)
-    q_price.message = ch_msg
+    q_price.message = grp_photo_msg
     q_price.answer = AsyncMock()
 
     await cb_channel_edit_price_start(q_price, wallet, is_super_admin=True)
     assert _PENDING_CHANNEL_ACTIONS[-100888777]["mode"] == "edit_price"
 
     post_price = MagicMock(spec=Message)
-    post_price.chat = SimpleNamespace(id=-100888777)
+    post_price.chat = SimpleNamespace(id=-100888777, type="supergroup")
+    post_price.sender_chat = None
     post_price.photo = None
     post_price.text = "160,000"
     post_price.bot = bot
     post_price.delete = AsyncMock()
 
-    await on_channel_post_receipt_input(post_price, wallet)
+    await on_group_message_receipt_input(post_price, wallet, is_super_admin=True)
     assert -100888777 not in _PENDING_CHANNEL_ACTIONS
-    edited_price_txt = bot.edit_message_text.await_args.kwargs["text"]
-    assert "#############" in edited_price_txt
-    assert "160,000" in edited_price_txt
+    post_price.delete.assert_awaited_once()
+    edited_price_cap = bot.edit_message_caption.await_args.kwargs["caption"]
+    assert edited_price_cap.count("____________") == 1
+    assert "رسید واضح نیست" in edited_price_cap
+    assert "160,000" in edited_price_cap
 
     async with db.session() as session:
         c6001 = await CustomerRepository(session).get_by_id(6001)
         assert c6001.wallet_balance == 160000
+
+    mock_bot = MagicMock()
+    mock_bot.get_me = AsyncMock(return_value=SimpleNamespace(id=777))
+    mock_bot.get_chat = AsyncMock(
+        return_value=SimpleNamespace(id=-1001, type="channel", title="Ch")
+    )
+    ok_ch, _, _, err_ch = await verify_receipt_group(mock_bot, -1001)
+    assert ok_ch is False
+    assert "کانال" in err_ch
+
+    mock_bot.get_chat = AsyncMock(
+        return_value=SimpleNamespace(id=-1002, type="supergroup", title="Receipts Group")
+    )
+    mock_bot.get_chat_member = AsyncMock(
+        return_value=SimpleNamespace(status="administrator", can_delete_messages=False)
+    )
+    ok_nodel, _, _, err_nodel = await verify_receipt_group(mock_bot, -1002)
+    assert ok_nodel is False
+    assert "حذف" in err_nodel
+
+    mock_bot.get_chat_member = AsyncMock(
+        return_value=SimpleNamespace(status="administrator", can_delete_messages=True)
+    )
+    ok_grp, gid, gtitle, _ = await verify_receipt_group(mock_bot, -1002)
+    assert ok_grp is True
+    assert gid == -1002
+    assert gtitle == "Receipts Group"
 
     async with db.session() as session:
         await BotSettingsRepository(session).update(active_currency="EUR")

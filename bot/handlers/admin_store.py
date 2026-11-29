@@ -1099,7 +1099,7 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
     text = (
         "⚙️ <b>تنظیمات ربات، پرداخت و تست</b>\n\n"
         f"💳 شماره کارت: <code>{s.card_number or 'تنظیم نشده'}</code> ({s.card_holder_name or '-'})\n"
-        f"📢 کانال رسید پرداخت: <code>{s.receipt_channel_id or 'تنظیم نشده'}</code>\n"
+        f"👥 گروه رسید پرداخت: <code>{s.receipt_channel_id or 'تنظیم نشده'}</code>\n"
         f"💬 ادمین پشتیبانی (تماس با ادمین): {s.support_contacts or 'تنظیم نشده (آیدی ادمین مدیریت مخفی است)'}\n"
         f"📣 عضویت اجباری کانال/گروه: <b>{fjoin_fa}</b>\n"
         f"💱 واحد پول ربات: <b>{CURRENCY_LABELS.get(s.active_currency, s.active_currency)}</b> "
@@ -1111,7 +1111,7 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
         inline_keyboard=[
             [
                 InlineKeyboardButton(text="💳 تنظیم کارت بانکی", callback_data="adm:set_card"),
-                InlineKeyboardButton(text="📢 کانال رسیدها", callback_data="adm:set_channel"),
+                InlineKeyboardButton(text="👥 گروه رسیدها", callback_data="adm:set_channel"),
             ],
             [
                 InlineKeyboardButton(
@@ -1430,12 +1430,113 @@ async def msg_set_card_holder(message: Message, state: FSMContext, db_manager: D
     )
 
 
+async def verify_receipt_group(
+    bot, chat_identifier: int | str
+) -> tuple[bool, int | None, str, str]:
+    try:
+        chat = await bot.get_chat(chat_identifier)
+    except Exception as e:
+        logger.warning("verify_receipt_group get_chat failed for %s: %s", chat_identifier, e)
+        return (
+            False,
+            None,
+            "",
+            "⚠️ ربات به این گروه دسترسی ندارد! ابتدا ربات را در گروه عضو و ادمین کنید، سپس دوباره تلاش نمایید.",
+        )
+
+    chat_type = str(getattr(chat, "type", "")).lower()
+    if chat_type == "channel":
+        return (
+            False,
+            None,
+            "",
+            "⚠️ این شناسه مربوط به <b>«کانال»</b> است!\n"
+            "برای امکان ارسال پاسخ، تغییر قیمت و حذف خودکار پیام شما، محل رسیدها باید یک <b>گروه (Group/Supergroup)</b> باشد.\n\n"
+            "یک گروه بسازید، ربات را با دسترسی <b>حذف پیام</b> ادمین گروه کنید و داخل گروه دستور <code>/setreceiptgroup</code> را بفرستید.",
+        )
+    if chat_type not in ("group", "supergroup"):
+        return (
+            False,
+            None,
+            "",
+            "⚠️ شناسه واردشده مربوط به یک گروه نیست! لطفاً آیدی یک گروه یا سوپرگروه را ارسال کنید.",
+        )
+
+    try:
+        me = await bot.get_me()
+        member = await bot.get_chat_member(chat.id, me.id)
+    except Exception as e:
+        logger.warning("verify_receipt_group get_chat_member failed for %s: %s", chat.id, e)
+        return (
+            False,
+            None,
+            "",
+            "⚠️ ربات عضو این گروه نیست! ابتدا ربات را عضو و ادمین گروه کنید.",
+        )
+
+    status = str(getattr(member, "status", "")).lower()
+    if status not in ("administrator", "creator"):
+        return (
+            False,
+            None,
+            "",
+            "⚠️ ربات باید در این گروه <b>ادمین</b> باشد تا پیام‌های پاسخ/تغییر قیمت شما را بخواند و بلافاصله پاک کند.",
+        )
+    if status == "administrator" and getattr(member, "can_delete_messages", True) is False:
+        return (
+            False,
+            None,
+            "",
+            "⚠️ لطفاً دسترسی <b>حذف پیام‌ها (Delete Messages)</b> را برای ربات در این گروه فعال کنید تا پیام‌های موقت شما پس از ارسال پاک شوند.",
+        )
+
+    title = str(getattr(chat, "title", None) or chat.id)
+    return True, int(chat.id), title, ""
+
+
+@router.message(F.text.regexp(r"^/setreceiptgroup(@\w+)?$"))
+async def cmd_set_receipt_group(
+    message: Message,
+    db_manager: DatabaseManager,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+):
+    if not (is_admin or is_super_admin):
+        return
+    if not message.chat or message.chat.type not in ("group", "supergroup"):
+        await message.answer(
+            "👥 برای تنظیم خودکار، دستور <code>/setreceiptgroup</code> را داخل <b>گروه رسیدها</b> (جایی که ربات ادمین است) ارسال کنید.",
+            parse_mode="HTML",
+        )
+        return
+    ok, chat_id, title, err = await verify_receipt_group(message.bot, message.chat.id)
+    if not ok or not chat_id:
+        await message.answer(err, parse_mode="HTML")
+        return
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(receipt_channel_id=chat_id)
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    await message.answer(
+        f"✅ گروه <b>«{title}»</b> (<code>{chat_id}</code>) با موفقیت به‌عنوان <b>گروه بررسی رسیدها</b> ثبت شد!\n"
+        "از این پس رسیدهای پرداخت در این گروه ارسال می‌شوند و پیام‌های پاسخ/تغییر قیمت شما پس از ارسال، خودکار پاک و زیر رسید ثبت خواهند شد.",
+        parse_mode="HTML",
+    )
+
+
 @router.callback_query(F.data == "adm:set_channel")
 async def cb_set_channel(query: CallbackQuery, state: FSMContext):
     await state.set_state(AdminStoreSG.set_channel)
     await safe_edit_message(
         query,
-        text="📢 آیدی عددی کانال رسیدها را وارد کنید (مثلاً <code>-1001234567890</code>) یا یک پیام از آن کانال فوروارد نمایید:\n<i>(ربات باید ادمین آن کانال باشد)</i>",
+        text=(
+            "👥 <b>تنظیم گروه بررسی رسیدهای پرداخت</b>\n\n"
+            "برای اینکه بتوانید مستقیماً روی رسیدها پاسخ بدهید یا قیمت را اصلاح کنید و پیامتان خودکار پاک شود، محل رسیدها باید یک <b>گروه</b> باشد:\n\n"
+            "1️⃣ <b>روش سریع (پیشنهادی):</b> ربات را در گروه مورد نظر <b>ادمین</b> کنید (با دسترسی حذف پیام) و داخل خود گروه دستور <code>/setreceiptgroup</code> را بفرستید.\n"
+            "2️⃣ <b>روش دستی:</b> آیدی عددی گروه (مثلاً <code>-1001234567890</code>) یا <code>@username</code> گروه را همینجا بفرستید."
+        ),
         reply_markup=cancel_keyboard(),
     )
     await query.answer()
@@ -1443,24 +1544,26 @@ async def cb_set_channel(query: CallbackQuery, state: FSMContext):
 
 @router.message(AdminStoreSG.set_channel)
 async def msg_set_channel(message: Message, state: FSMContext, db_manager: DatabaseManager):
-    ch_id = None
+    ident: int | str | None = None
     if message.forward_from_chat:
-        ch_id = message.forward_from_chat.id
+        ident = message.forward_from_chat.id
     elif message.text:
-        t = message.text.strip()
-        if re.match(r"^-?\d+$", t):
-            ch_id = int(t)
-    if not ch_id:
+        ident = parse_chat_identifier(message.text)
+    if ident is None:
         await message.answer(
-            "⚠️ شناسه کانال معتبر نیست. مثلاً <code>-100123456789</code> بفرستید یا پیام فوروارد کنید.",
+            "⚠️ شناسه گروه معتبر نیست. آیدی عددی گروه (مثل <code>-100123456789</code>) بفرستید یا داخل خود گروه دستور <code>/setreceiptgroup</code> را بزنید.",
             parse_mode="HTML",
         )
         return
+    ok, chat_id, title, err = await verify_receipt_group(message.bot, ident)
+    if not ok or not chat_id:
+        await message.answer(err, parse_mode="HTML")
+        return
     await state.clear()
     async with db_manager.session() as session:
-        await BotSettingsRepository(session).update(receipt_channel_id=ch_id)
+        await BotSettingsRepository(session).update(receipt_channel_id=chat_id)
     await message.answer(
-        f"✅ کانال رسید پرداخت روی <code>{ch_id}</code> تنظیم شد.",
+        f"✅ گروه رسید پرداخت روی <b>«{title}»</b> (<code>{chat_id}</code>) تنظیم شد.",
         reply_markup=_back_to_admin_kb("adm:store_settings"),
         parse_mode="HTML",
     )

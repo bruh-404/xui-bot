@@ -1,3 +1,4 @@
+import html
 import logging
 from typing import Any
 
@@ -269,6 +270,15 @@ async def _edit_channel_receipt_by_ref(
     return updated
 
 
+def _extract_receipt_base_text(message: Message) -> str:
+    html_val = getattr(message, "html_text", None)
+    if isinstance(html_val, str) and html_val.strip():
+        return html_val
+    is_photo = bool(getattr(message, "photo", None))
+    raw = (message.caption if is_photo else message.text) or ""
+    return raw
+
+
 async def _edit_channel_receipt_message(
     message: Message | None,
     action_line: str,
@@ -278,10 +288,10 @@ async def _edit_channel_receipt_message(
     if not message or not isinstance(message, Message):
         return
     is_photo = bool(message.photo)
-    base = message.caption if is_photo else (message.text or "")
+    base = _extract_receipt_base_text(message)
     max_len = 1024 if is_photo else 4096
     updated = append_receipt_action_log(
-        base_text=base or "",
+        base_text=base,
         action_line=action_line,
         status_replacement=status_replacement,
         max_len=max_len,
@@ -511,12 +521,12 @@ async def _enter_in_channel_receipt_mode(
         await query.answer("⚠️ این رسید قبلاً بررسی شده است.", show_alert=True)
         return
     if not query.message or not isinstance(query.message, Message):
-        await query.answer("⚠️ پیام کانال در دسترس نیست.", show_alert=True)
+        await query.answer("⚠️ پیام گروه رسید در دسترس نیست.", show_alert=True)
         return
 
     chat_id = query.message.chat.id
     is_photo = bool(query.message.photo)
-    base_text = (query.message.caption if is_photo else query.message.text) or ""
+    base_text = _extract_receipt_base_text(query.message)
     _PENDING_CHANNEL_ACTIONS[chat_id] = {
         "mode": mode,
         "receipt_id": receipt_id,
@@ -535,9 +545,9 @@ async def _enter_in_channel_receipt_mode(
         pass
 
     toast = (
-        "💬 متن یا عکس پاسخ را همینجا در کانال بفرستید."
+        "💬 متن یا عکس پاسخ را همینجا در گروه بفرستید (پیام شما بلافاصله پاک و زیر رسید ثبت می‌شود)."
         if mode == "reply"
-        else "💰 مبلغ واقعی واریزشده به تومان را همینجا در کانال بفرستید (مثلاً 150000)."
+        else "💰 مبلغ واقعی واریزشده به تومان را همینجا در گروه بفرستید (مثلاً 150000)."
     )
     await query.answer(toast, show_alert=False)
 
@@ -639,10 +649,11 @@ async def _handle_in_channel_pending_input(
             else receipt_resolved_keyboard(receipt_id)
         )
         if ok:
-            snippet = (text or "📷 تصویر").replace("\n", " ")[:120]
+            raw_snippet = (text or "📷 تصویر").replace("\n", " ")[:120]
+            snippet = html.escape(raw_snippet)
             action_line = f"💬 پاسخ ادمین ارسال شد: «{snippet}»"
         else:
-            action_line = f"⚠️ خطا در ارسال پاسخ: {err[:100]}"
+            action_line = f"⚠️ خطا در ارسال پاسخ: {html.escape(err[:100])}"
         await _edit_channel_receipt_by_ref(
             bot=message.bot,
             chat_id=chat_id,
@@ -718,7 +729,10 @@ async def on_group_message_receipt_input(
     is_super_admin: bool = False,
     is_admin: bool = False,
 ):
-    if not (is_admin or is_super_admin):
+    is_anon_group_admin = bool(
+        message.sender_chat and message.chat and message.sender_chat.id == message.chat.id
+    )
+    if not (is_admin or is_super_admin or is_anon_group_admin):
         return
     await _handle_in_channel_pending_input(message, wallet_service)
 

@@ -103,7 +103,22 @@ class AuthMiddleware(BaseMiddleware):
             data["lang"] = lang
             data["currency"] = settings.active_currency or "IRT"
 
-            if not is_admin:
+            is_group_chat = (
+                isinstance(event, Message)
+                and getattr(event, "chat", None) is not None
+                and getattr(event.chat, "type", None) in ("group", "supergroup")
+            )
+            if (
+                is_group_chat
+                and not is_admin
+                and getattr(event, "sender_chat", None) is not None
+                and event.sender_chat.id == event.chat.id
+                and settings.receipt_channel_id == event.chat.id
+            ):
+                is_admin = True
+                data["is_admin"] = True
+
+            if not is_admin and not is_group_chat:
                 from bot.ui.formatters import to_persian_digits
 
                 if settings.anti_spam_enabled:
@@ -180,8 +195,8 @@ class AuthMiddleware(BaseMiddleware):
             if isinstance(event, CallbackQuery) and event.data:
                 is_admin_action = event.data.startswith(ADMIN_ONLY_PREFIXES)
             elif isinstance(event, Message) and event.text:
-                cmd = event.text.strip().split()[0].lower()
-                if cmd in ("/admin", "/broadcast"):
+                cmd = event.text.strip().split()[0].lower().split("@")[0]
+                if cmd in ("/admin", "/broadcast", "/setreceiptgroup"):
                     is_admin_action = True
 
             if is_admin_action and not is_admin:
