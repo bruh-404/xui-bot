@@ -307,8 +307,20 @@ async def test_in_group_reply_and_edit_price_and_underscore_divider_log(wallet_e
     assert "رسید واضح نیست" in after_user_cap
     assert "الان واضح‌تر می‌فرستم" in after_user_cap
 
-    grp_photo_msg.caption = after_user_cap
-    grp_photo_msg.html_text = after_user_cap
+    ok_r2, _ = await wallet.send_admin_reply_to_user(rcpt.id, admin_id=900001, text="عکس بفرست")
+    assert ok_r2 is True
+    bot.send_photo.return_value = SimpleNamespace(
+        message_id=987, chat=SimpleNamespace(id=-100888777, username=None)
+    )
+    ok_u_ph, _ = await wallet.submit_user_reply_to_channel(
+        rcpt.id, reply_round=2, user_tg_id=6001, photo_file_id="ph_attach_2"
+    )
+    assert ok_u_ph is True
+    after_photo_cap = bot.edit_message_caption.await_args.kwargs["caption"]
+    assert '<a href="https://t.me/c/888777/987">تصویر پیوست ارسال کرد</a>' in after_photo_cap
+
+    grp_photo_msg.caption = after_photo_cap
+    grp_photo_msg.html_text = after_photo_cap
 
     q_price = MagicMock(spec=CallbackQuery)
     q_price.data = f"rcpt:edit_price:{rcpt.id}"

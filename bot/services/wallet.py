@@ -66,6 +66,19 @@ def receipt_resolved_keyboard(receipt_id: int) -> InlineKeyboardMarkup:
 RECEIPT_LOG_DIVIDER = "____________"
 
 
+def build_telegram_message_link(
+    chat_id: int, message_id: int | None, chat_username: str | None = None
+) -> str | None:
+    if not message_id:
+        return None
+    if chat_username:
+        return f"https://t.me/{chat_username.lstrip('@')}/{message_id}"
+    raw_id = str(chat_id)
+    if raw_id.startswith("-100") and len(raw_id) > 4:
+        return f"https://t.me/c/{raw_id[4:]}/{message_id}"
+    return None
+
+
 def receipt_input_mode_keyboard(receipt_id: int, mode: str) -> InlineKeyboardMarkup:
     prompt_lbl = (
         f"💬 پاسخ رسید #{receipt_id} را همینجا در گروه بفرستید..."
@@ -505,10 +518,47 @@ class WalletService:
 
         if self.bot and channel_id:
             clean_txt = (text or "").replace("\n", " ").strip()
-            if photo_file_id and clean_txt:
-                action_line = f"👤 کاربر: 📷 تصویر — «{html.escape(clean_txt[:140])}»"
-            elif photo_file_id:
-                action_line = "👤 کاربر: 📷 تصویر پیوست ارسال کرد"
+            photo_link: str | None = None
+            if photo_file_id:
+                photo_cap = f"📷 تصویر پیوست کاربر برای رسید #{receipt_id}"
+                if clean_txt:
+                    photo_cap += f"\n💬 {html.escape(clean_txt[:400])}"
+                sent_photo = None
+                try:
+                    sent_photo = await self.bot.send_photo(
+                        chat_id=channel_id,
+                        photo=photo_file_id,
+                        caption=photo_cap[:1024],
+                        reply_to_message_id=orig_msg_id,
+                        parse_mode="HTML",
+                    )
+                except Exception:
+                    sent_photo = await self.bot.send_photo(
+                        chat_id=channel_id,
+                        photo=photo_file_id,
+                        caption=photo_cap[:1024],
+                        parse_mode="HTML",
+                    )
+                if sent_photo is not None:
+                    sent_mid = getattr(sent_photo, "message_id", None)
+                    sent_chat = getattr(sent_photo, "chat", None)
+                    sent_uname = getattr(sent_chat, "username", None) if sent_chat else None
+                    photo_link = build_telegram_message_link(
+                        channel_id,
+                        int(sent_mid) if isinstance(sent_mid, int) else None,
+                        sent_uname if isinstance(sent_uname, str) else None,
+                    )
+
+            if photo_file_id:
+                photo_label = (
+                    f'<a href="{photo_link}">تصویر پیوست ارسال کرد</a>'
+                    if photo_link
+                    else "تصویر پیوست ارسال کرد"
+                )
+                if clean_txt:
+                    action_line = f"👤 کاربر: 📷 {photo_label} — «{html.escape(clean_txt[:140])}»"
+                else:
+                    action_line = f"👤 کاربر: 📷 {photo_label}"
             else:
                 action_line = f"👤 کاربر: «{html.escape(clean_txt[:180])}»"
 
@@ -577,26 +627,6 @@ class WalletService:
                     async with self.db_manager.session() as session:
                         await ReceiptRepository(session).set_channel_message_text(
                             receipt_id, updated
-                        )
-
-                if photo_file_id:
-                    photo_cap = f"📷 تصویر پیوست کاربر برای رسید #{receipt_id}"
-                    if clean_txt:
-                        photo_cap += f"\n💬 {html.escape(clean_txt[:400])}"
-                    try:
-                        await self.bot.send_photo(
-                            chat_id=channel_id,
-                            photo=photo_file_id,
-                            caption=photo_cap[:1024],
-                            reply_to_message_id=orig_msg_id,
-                            parse_mode="HTML",
-                        )
-                    except Exception:
-                        await self.bot.send_photo(
-                            chat_id=channel_id,
-                            photo=photo_file_id,
-                            caption=photo_cap[:1024],
-                            parse_mode="HTML",
                         )
         return True, ""
 
