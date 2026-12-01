@@ -62,6 +62,8 @@ class StoreService:
         config_type_id: int | None = None,
         package_id: int | None = None,
         lang: str | None = None,
+        skip_auto_discount: bool = False,
+        is_renewal: bool = False,
     ) -> dict:
 
         async with self.db_manager.session() as session:
@@ -71,11 +73,34 @@ class StoreService:
             use_lang = lang or cust.language or "fa"
             settings = await BotSettingsRepository(session).get()
 
+            eligible_codes = await self.discount_service.list_eligible_discounts_in_session(
+                session,
+                cust,
+                gross_price_toman,
+                config_type_id=config_type_id,
+                package_id=package_id,
+                lang=use_lang,
+            )
+            first_purchase_amt = (
+                0
+                if is_renewal
+                else self.discount_service.compute_first_purchase_auto_discount(
+                    cust, settings, gross_price_toman
+                )
+            )
+
             discount_amt = 0
+            final_price = gross_price_toman
             applied_code: str | None = None
             discount_err: str | None = None
+            auto_selected = False
 
-            if discount_code:
+            if discount_code == "FIRST_PURCHASE":
+                if first_purchase_amt > 0:
+                    discount_amt = first_purchase_amt
+                    final_price = max(0, gross_price_toman - discount_amt)
+                    applied_code = "FIRST_PURCHASE"
+            elif discount_code:
                 (
                     ok,
                     disc_amt,
@@ -97,13 +122,19 @@ class StoreService:
                 else:
                     discount_amt = disc_amt
                     applied_code = dc.code if dc else discount_code.upper()
-            else:
-                discount_amt = self.discount_service.compute_first_purchase_auto_discount(
-                    cust, settings, gross_price_toman
-                )
-                final_price = max(0, gross_price_toman - discount_amt)
-                if discount_amt > 0:
+            elif not skip_auto_discount:
+                best_code = eligible_codes[0] if eligible_codes else None
+                best_code_amt = int(best_code["discount_amount"]) if best_code else 0
+                if best_code and best_code_amt >= first_purchase_amt and best_code_amt > 0:
+                    discount_amt = best_code_amt
+                    final_price = int(best_code["final_price"])
+                    applied_code = str(best_code["code"])
+                    auto_selected = True
+                elif first_purchase_amt > 0:
+                    discount_amt = first_purchase_amt
+                    final_price = max(0, gross_price_toman - discount_amt)
                     applied_code = "FIRST_PURCHASE"
+                    auto_selected = True
 
             return {
                 "gross_price": gross_price_toman,
@@ -111,6 +142,9 @@ class StoreService:
                 "final_price": final_price,
                 "applied_code": applied_code,
                 "discount_error": discount_err,
+                "auto_selected": auto_selected,
+                "eligible_codes": eligible_codes,
+                "first_purchase_amount": first_purchase_amt,
                 "wallet_balance": cust.wallet_balance,
                 "can_afford": cust.wallet_balance >= final_price,
             }
@@ -121,6 +155,7 @@ class StoreService:
         package_id: int,
         discount_code: str | None = None,
         lang: str = "fa",
+        skip_auto_discount: bool = False,
     ) -> tuple[BotUser, list[str], str, dict]:
 
         async with self.db_manager.session() as session:
@@ -159,6 +194,7 @@ class StoreService:
                 gross_price_toman=pkg.price_toman,
                 discount_code=discount_code,
                 lang=use_lang,
+                skip_auto_discount=skip_auto_discount,
             )
 
     async def purchase_custom_gb(
@@ -168,6 +204,7 @@ class StoreService:
         volume_gb: float,
         discount_code: str | None = None,
         lang: str = "fa",
+        skip_auto_discount: bool = False,
     ) -> tuple[BotUser, list[str], str, dict]:
 
         async with self.db_manager.session() as session:
@@ -209,6 +246,7 @@ class StoreService:
                 gross_price_toman=gross_price,
                 discount_code=discount_code,
                 lang=use_lang,
+                skip_auto_discount=skip_auto_discount,
             )
 
     async def _execute_purchase(
@@ -228,6 +266,7 @@ class StoreService:
         gross_price_toman: int,
         discount_code: str | None,
         lang: str = "fa",
+        skip_auto_discount: bool = False,
     ) -> tuple[BotUser, list[str], str, dict]:
 
         if not inbound_ids:
@@ -273,6 +312,9 @@ class StoreService:
                         )
                     discount_amt = disc_amt
                     discount_obj = dc
+                elif skip_auto_discount:
+                    discount_amt = 0
+                    final_price = gross_price_toman
                 else:
                     discount_amt = self.discount_service.compute_first_purchase_auto_discount(
                         cust, settings, gross_price_toman

@@ -916,6 +916,8 @@ class CampaignRepository:
         channels_json: str | None = None,
         starts_at: datetime | None = None,
         ends_at: datetime | None = None,
+        max_total_claims: int = 0,
+        max_claims_per_user: int = 0,
         lock_until_used: bool = True,
     ) -> RewardCampaign:
         camp = RewardCampaign(
@@ -931,6 +933,9 @@ class CampaignRepository:
             channels_json=channels_json,
             starts_at=starts_at,
             ends_at=ends_at,
+            max_total_claims=max(0, max_total_claims),
+            total_claims_count=0,
+            max_claims_per_user=max(0, max_claims_per_user),
             lock_until_used=lock_until_used,
             is_active=True,
         )
@@ -1006,9 +1011,27 @@ class CampaignRepository:
         stmt = (
             update(CampaignProgress)
             .where(CampaignProgress.active_discount_id == discount_code_id)
-            .values(active_discount_id=None)
+            .values(active_discount_id=None, unlocked_at=utc_now())
         )
         await self.session.execute(stmt)
+
+    async def try_increment_total_claims(self, campaign_id: int) -> bool:
+        stmt = (
+            update(RewardCampaign)
+            .where(
+                RewardCampaign.id == campaign_id,
+                (RewardCampaign.max_total_claims <= 0)
+                | (RewardCampaign.total_claims_count < RewardCampaign.max_total_claims),
+            )
+            .values(total_claims_count=RewardCampaign.total_claims_count + 1)
+        )
+        res = await self.session.execute(stmt)
+        return res.rowcount > 0
+
+    async def list_credit_keys(self, campaign_id: int) -> set[str]:
+        stmt = select(CampaignCredit.source_key).where(CampaignCredit.campaign_id == campaign_id)
+        res = await self.session.execute(stmt)
+        return set(res.scalars().all())
 
     async def try_record_credit(
         self, campaign_id: int, beneficiary_tg_id: int, source_key: str

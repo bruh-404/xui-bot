@@ -625,6 +625,9 @@ class RewardCampaign(Base):
     channels_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    max_total_claims: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_claims_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_claims_per_user: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     lock_until_used: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -649,6 +652,7 @@ class CampaignProgress(Base):
     progress_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     active_discount_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     claims_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    unlocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )

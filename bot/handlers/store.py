@@ -104,14 +104,20 @@ async def _render_checkout_card(
 ) -> None:
     data = await state.get_data()
     gross_price = int(data["gross_price"])
-    discount_code = data.get("discount_code")
+    discount_mode = str(data.get("discount_mode", "auto"))
+    explicit_code = data.get("discount_code")
+    is_renewal = data.get("buy_mode") == "renew"
+    skip_auto = discount_mode == "none"
+
     preview = await store_service.preview_checkout_price(
         customer_tg_id=customer_tg_id,
         gross_price_toman=gross_price,
-        discount_code=discount_code,
+        discount_code=None if skip_auto else explicit_code,
         config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
         package_id=int(data["package_id"]) if data.get("package_id") is not None else None,
         lang=lang,
+        skip_auto_discount=skip_auto,
+        is_renewal=is_renewal,
     )
 
     async with store_service.db_manager.session() as session:
@@ -169,16 +175,30 @@ async def _render_checkout_card(
     )
     if preview["final_price"] == 0:
         text += tr(lang, "CHECKOUT_FREE_NOTICE")
+    elif skip_auto:
+        text += tr(lang, "CHECKOUT_DISCOUNT_DISABLED_NOTE")
 
+    applied_code = preview.get("applied_code")
+    effective_code = (
+        applied_code
+        if (applied_code and applied_code != "FIRST_PURCHASE" and not skip_auto)
+        else None
+    )
     await state.update_data(
-        shortfall_toman=shortfall_toman, final_price_toman=preview["final_price"]
+        shortfall_toman=shortfall_toman,
+        final_price_toman=preview["final_price"],
+        effective_discount_code=effective_code,
+        skip_auto_discount=skip_auto,
     )
 
+    eligible_codes = preview.get("eligible_codes") or []
     kb = checkout_confirm_keyboard(
-        has_code=bool(discount_code),
+        has_code=bool(effective_code),
         can_afford=preview["can_afford"],
         lang=lang,
         shortfall_display=shortfall_disp,
+        has_discount_applied=preview["discount_amount"] > 0,
+        eligible_count=len(eligible_codes),
     )
     if isinstance(target, CallbackQuery):
         await safe_edit_message(target, text=text, reply_markup=kb)
@@ -271,6 +291,9 @@ async def cb_select_fixed_package(
         pkg_label=pkg.name,
         gross_price=pkg.price_toman,
         discount_code=None,
+        discount_mode="auto",
+        effective_discount_code=None,
+        skip_auto_discount=False,
     )
     await _render_checkout_card(
         query, state, store_service, query.from_user.id, lang=lang, currency=currency
@@ -351,6 +374,9 @@ async def msg_custom_gb_input(
         pkg_label=pkg_lbl,
         gross_price=gross_price,
         discount_code=None,
+        discount_mode="auto",
+        effective_discount_code=None,
+        skip_auto_discount=False,
     )
     await _render_checkout_card(
         message, state, store_service, message.from_user.id, lang=lang, currency=currency
@@ -358,12 +384,170 @@ async def msg_custom_gb_input(
 
 
 @router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:discount")
-async def cb_enter_discount(query: CallbackQuery, state: FSMContext, lang: str = "fa"):
-    await state.set_state(StoreBuySG.waiting_discount_code)
+async def cb_enter_discount(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    data = await state.get_data()
+    gross_price = int(data["gross_price"])
+    discount_mode = str(data.get("discount_mode", "auto"))
+    skip_auto = discount_mode == "none"
+    is_renewal = data.get("buy_mode") == "renew"
+    preview = await store_service.preview_checkout_price(
+        customer_tg_id=query.from_user.id,
+        gross_price_toman=gross_price,
+        discount_code=None if skip_auto else data.get("discount_code"),
+        config_type_id=int(data["ct_id"]) if data.get("ct_id") is not None else None,
+        package_id=int(data["package_id"]) if data.get("package_id") is not None else None,
+        lang=lang,
+        skip_auto_discount=skip_auto,
+        is_renewal=is_renewal,
+    )
+    async with store_service.db_manager.session() as session:
+        settings = await BotSettingsRepository(session).get()
+        eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
+
+    eligible = preview.get("eligible_codes") or []
+    first_amt = int(preview.get("first_purchase_amount", 0))
+    current_applied = None if skip_auto else preview.get("applied_code")
+
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in eligible:
+        code_str = str(item["code"])
+        d_disp = format_currency_amount(
+            int(item["discount_amount"]), currency, eur_rate, usd_rate, lang=lang
+        )
+        mark = "✅ " if current_applied == code_str else ""
+        tag = "🎁 " if item["final_price"] == 0 else ("👤 " if item["is_personal"] else "🎟 ")
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{mark}{tag}{code_str} (-{d_disp})",
+                    callback_data=f"checkout:pick_dc:{code_str}",
+                )
+            ]
+        )
+
+    if first_amt > 0:
+        fp_disp = format_currency_amount(first_amt, currency, eur_rate, usd_rate, lang=lang)
+        fp_mark = "✅ " if current_applied == "FIRST_PURCHASE" else ""
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{fp_mark}🎊 {tr(lang, 'FIRST_PURCHASE_TAG')} (-{fp_disp})",
+                    callback_data="checkout:pick_first",
+                )
+            ]
+        )
+
+    none_mark = "✅ " if skip_auto else ""
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=f"{none_mark}{tr(lang, 'BTN_DISCOUNT_NONE_KEEP')}",
+                callback_data="checkout:disc_off",
+            )
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_DISCOUNT_MANUAL_ENTRY"), callback_data="checkout:disc_manual"
+            )
+        ]
+    )
+    rows.append(
+        [InlineKeyboardButton(text=tr(lang, "BTN_BACK_TO_CHECKOUT"), callback_data="checkout:back")]
+    )
+
+    title = (
+        tr(lang, "CHECKOUT_DISCOUNT_PICKER_TITLE")
+        if (eligible or first_amt > 0)
+        else tr(lang, "CHECKOUT_DISCOUNT_PICKER_EMPTY")
+    )
     await safe_edit_message(
-        query,
-        text=tr(lang, "PROMPT_DISCOUNT_CODE"),
-        reply_markup=cancel_keyboard(lang=lang),
+        query, text=title, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
+    await query.answer()
+
+
+@router.callback_query(StoreBuySG.confirming_checkout, F.data.startswith("checkout:pick_dc:"))
+async def cb_pick_discount_code(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    code = query.data.split(":", 2)[2].strip().upper()
+    await state.update_data(discount_mode="code", discount_code=code)
+    await _render_checkout_card(
+        query, state, store_service, query.from_user.id, lang=lang, currency=currency
+    )
+    await query.answer()
+
+
+@router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:pick_first")
+async def cb_pick_first_purchase_discount(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    await state.update_data(discount_mode="first", discount_code="FIRST_PURCHASE")
+    await _render_checkout_card(
+        query, state, store_service, query.from_user.id, lang=lang, currency=currency
+    )
+    await query.answer()
+
+
+@router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:disc_off")
+async def cb_disable_checkout_discount(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    await state.update_data(discount_mode="none", discount_code=None)
+    await _render_checkout_card(
+        query, state, store_service, query.from_user.id, lang=lang, currency=currency
+    )
+    await query.answer()
+
+
+@router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:disc_manual")
+async def cb_manual_discount_input(query: CallbackQuery, state: FSMContext, lang: str = "fa"):
+    await state.set_state(StoreBuySG.waiting_discount_code)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_BACK_TO_CHECKOUT"), callback_data="checkout:back"
+                )
+            ]
+        ]
+    )
+    await safe_edit_message(query, text=tr(lang, "PROMPT_DISCOUNT_CODE"), reply_markup=kb)
+    await query.answer()
+
+
+@router.callback_query(StoreBuySG.confirming_checkout, F.data == "checkout:back")
+@router.callback_query(StoreBuySG.waiting_discount_code, F.data == "checkout:back")
+async def cb_back_to_checkout(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    await state.set_state(StoreBuySG.confirming_checkout)
+    await _render_checkout_card(
+        query, state, store_service, query.from_user.id, lang=lang, currency=currency
     )
     await query.answer()
 
@@ -397,7 +581,7 @@ async def msg_process_discount_code(
         )
         return
 
-    await state.update_data(discount_code=code)
+    await state.update_data(discount_mode="code", discount_code=code)
     await state.set_state(StoreBuySG.confirming_checkout)
     await message.answer(tr(lang, "DISCOUNT_APPLIED", code=code), parse_mode="HTML")
     await _render_checkout_card(
@@ -488,7 +672,7 @@ async def msg_direct_pay_receipt(
             order_package_id=data.get("package_id"),
             order_config_type_id=data.get("ct_id"),
             order_volume_gb=data.get("volume_gb"),
-            order_discount_code=data.get("discount_code"),
+            order_discount_code=data.get("effective_discount_code"),
             order_label=order_label,
         )
     except ValueError as e:
@@ -527,12 +711,15 @@ async def cb_checkout_confirm(
     await safe_edit_message(query, text=tr(lang, "PROCESSING_PANEL"))
     await query.answer()
 
+    effective_dc = data.get("effective_discount_code")
+    skip_auto_dc = bool(data.get("skip_auto_discount", False))
+
     try:
         if data["buy_mode"] == "renew":
             _, info = await store_service.renew_service(
                 customer_tg_id=query.from_user.id,
                 bot_user_id=int(data["renew_bot_user_id"]),
-                discount_code=data.get("discount_code"),
+                discount_code=effective_dc,
                 lang=lang,
             )
             await state.clear()
@@ -572,16 +759,18 @@ async def cb_checkout_confirm(
             _, links, sub_url, info = await store_service.purchase_package(
                 customer_tg_id=query.from_user.id,
                 package_id=int(data["package_id"]),
-                discount_code=data.get("discount_code"),
+                discount_code=effective_dc,
                 lang=lang,
+                skip_auto_discount=skip_auto_dc,
             )
         else:
             _, links, sub_url, info = await store_service.purchase_custom_gb(
                 customer_tg_id=query.from_user.id,
                 config_type_id=int(data["ct_id"]),
                 volume_gb=float(data["volume_gb"]),
-                discount_code=data.get("discount_code"),
+                discount_code=effective_dc,
                 lang=lang,
+                skip_auto_discount=skip_auto_dc,
             )
     except StoreError as e:
         await state.clear()
@@ -718,6 +907,9 @@ async def cb_my_package_renew(
         pkg_label=f"🔄 {quote['pkg_label']} ({quote['user_name']})",
         gross_price=quote["gross_price"],
         discount_code=None,
+        discount_mode="auto",
+        effective_discount_code=None,
+        skip_auto_discount=False,
     )
     await _render_checkout_card(
         query, state, store_service, query.from_user.id, lang=lang, currency=currency

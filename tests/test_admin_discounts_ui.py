@@ -70,7 +70,9 @@ def test_campaign_builder_conditional_controls_by_model():
     cbs_ch = _all_callback_data(kb_ch)
     assert "camp_b:channels" in cbs_ch
     assert "camp_b:threshold" in cbs_ch
-    assert "camp_b:dur" not in cbs_ch
+    assert "camp_b:dur" in cbs_ch
+    assert "camp_b:max_total" in cbs_ch
+    assert "camp_b:max_user" in cbs_ch
     assert "camp_b:min_amt" not in cbs_ch
     assert "حداقل یک کانال" in text_ch
 

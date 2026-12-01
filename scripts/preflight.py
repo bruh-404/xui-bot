@@ -3,10 +3,13 @@ import asyncio
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from bot.panel.client import PanelClient  # noqa: E402
-from bot.panel.exceptions import PanelAuthError, PanelUnavailable  # noqa: E402
+try:
+    from bot.panel.client import PanelClient
+    from bot.panel.exceptions import PanelAuthError, PanelUnavailable
+except ModuleNotFoundError:
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from bot.panel.client import PanelClient
+    from bot.panel.exceptions import PanelAuthError, PanelUnavailable
 
 
 async def run_preflight(

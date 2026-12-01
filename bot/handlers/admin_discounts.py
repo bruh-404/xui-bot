@@ -81,6 +81,8 @@ class AdminDiscountsSG(StatesGroup):
     camp_input_threshold = State()
     camp_input_min_amt = State()
     camp_input_dur = State()
+    camp_input_max_total = State()
+    camp_input_max_user = State()
     camp_input_rval = State()
     camp_input_rvalid = State()
 
@@ -153,6 +155,8 @@ def _default_campaign_draft(ctype: str) -> dict:
         else 1,
         "min_amount_toman": 50000 if ctype == CampaignType.REFERRAL_FIRST_TOPUP.value else 0,
         "duration_hours": 168 if ctype == CampaignType.TIME_EVENT.value else 0,
+        "max_total_claims": 0,
+        "max_claims_per_user": 0,
         "reward_discount_type": DiscountType.PERCENT.value,
         "reward_value": 20,
         "reward_config_type_id": None,
@@ -295,6 +299,8 @@ def build_campaign_draft_view(
     threshold = int(draft.get("threshold", 1))
     min_amt = int(draft.get("min_amount_toman", 0))
     dur_hours = int(draft.get("duration_hours", 0))
+    max_total = int(draft.get("max_total_claims", 0))
+    max_user = int(draft.get("max_claims_per_user", 0))
     rtype = draft.get("reward_discount_type", DiscountType.PERCENT.value)
     rval = int(draft.get("reward_value", 20))
     rct_id = draft.get("reward_config_type_id")
@@ -342,12 +348,15 @@ def build_campaign_draft_view(
         amt_lbl = f"{min_amt:,} تومان" if min_amt > 0 else "هر مبلغ تاییدشده"
         lines.append(f"💳 شرط: اولین شارژ تاییدشده زیرمجموعه | کف مبلغ: <b>{amt_lbl}</b>")
     elif ctype == CampaignType.TIME_EVENT.value:
-        lines.append(f"⏰ مدت فعال بودن ایونت: <b>{_format_hours_label(dur_hours)}</b>")
         if dur_hours <= 0:
             warnings.append("مدت زمان ایونت باید بیشتر از صفر باشد.")
 
+    max_total_lbl = f"{max_total:,} بار" if max_total > 0 else "♾ نامحدود"
+    max_user_lbl = f"{max_user} بار" if max_user > 0 else "♾ نامحدود"
     lines.extend(
         [
+            f"⏰ انقضای کمپین: <b>{_format_hours_label(dur_hours)}</b>",
+            f"🌍 سقف کل کمپین: <b>{max_total_lbl}</b>  |  👤 سقف هر کاربر: <b>{max_user_lbl}</b>",
             "━━━━━━━━━━━━━━",
             f"🎁 جایزه: <b>{reward_desc}</b>",
             f"📦 محدوده جایزه: <b>{scope_desc}</b>",
@@ -411,15 +420,23 @@ def build_campaign_draft_view(
                 )
             ]
         )
-    elif ctype == CampaignType.TIME_EVENT.value:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text=f"⏰ مدت ایونت ({_format_hours_label(dur_hours)})",
-                    callback_data="camp_b:dur",
-                )
-            ]
-        )
+
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=f"⏰ انقضا ({_format_hours_label(dur_hours)})",
+                callback_data="camp_b:dur",
+            ),
+            InlineKeyboardButton(
+                text=f"🌍 سقف کل ({max_total if max_total > 0 else '∞'})",
+                callback_data="camp_b:max_total",
+            ),
+            InlineKeyboardButton(
+                text=f"👤 سقف کاربر ({max_user if max_user > 0 else '∞'})",
+                callback_data="camp_b:max_user",
+            ),
+        ]
+    )
 
     p_m = "✅ " if rtype == DiscountType.PERCENT.value else ""
     f_m = "✅ " if rtype == DiscountType.FIXED.value else ""
@@ -1654,6 +1671,12 @@ async def _render_camp_detail(
     )
     ends_str = format_jalali_date(camp.ends_at, include_time=True) if camp.ends_at else "♾ نامحدود"
     st_lbl = "🟢 فعال" if camp.is_active else "⚫ غیرفعال"
+    tot_cap = (
+        f"{camp.total_claims_count} / {camp.max_total_claims}"
+        if camp.max_total_claims > 0
+        else f"{camp.total_claims_count} / ∞"
+    )
+    user_cap = f"{camp.max_claims_per_user} بار" if camp.max_claims_per_user > 0 else "♾ نامحدود"
 
     text = (
         f"🎯 <b>کارت مدیریت کمپین: {camp.name}</b>\n\n"
@@ -1661,6 +1684,7 @@ async def _render_camp_detail(
         f"وضعیت: <b>{st_lbl}</b>\n"
         f"🔢 حد نصاب: <b>{camp.threshold}</b>  |  💵 کف مبلغ: <b>{camp.min_amount_toman:,} ت</b>\n"
         f"⏳ پایان کمپین: <b>{ends_str}</b>\n"
+        f"🌍 مصرف کل: <b>{tot_cap}</b>  |  👤 سقف هر کاربر: <b>{user_cap}</b>\n"
         f"🎁 جایزه: <b>{r_lbl}</b>\n"
         f"📦 محدوده جایزه: <b>{r_scope}</b>\n"
         f"⏱ اعتبار کد جایزه: <b>{_format_hours_label(camp.reward_valid_hours)}</b>\n"
@@ -2047,12 +2071,13 @@ async def cb_camp_builder_dur(query: CallbackQuery, state: FSMContext):
                 InlineKeyboardButton(text="📅 ۷ روز", callback_data="camp_b:setdur:168"),
                 InlineKeyboardButton(text="📅 ۳۰ روز", callback_data="camp_b:setdur:720"),
             ],
+            [InlineKeyboardButton(text="♾ نامحدود (بدون انقضا)", callback_data="camp_b:setdur:0")],
             [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="camp_b:back")],
         ]
     )
     await safe_edit_message(
         query,
-        text="⏰ مدت زمان فعال بودن ایونت را انتخاب یا تایپ کنید (مثلاً <code>48h</code> یا <code>7d</code>):",
+        text="⏰ تاریخ انقضای کمپین را انتخاب یا تایپ کنید (مثلاً <code>48h</code> یا <code>7d</code> یا <code>0</code> برای نامحدود):",
         reply_markup=kb,
     )
     await query.answer()
@@ -2062,7 +2087,7 @@ async def cb_camp_builder_dur(query: CallbackQuery, state: FSMContext):
 async def cb_camp_builder_setdur(
     query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
 ):
-    hours = max(1, int(query.data.split(":")[2]))
+    hours = max(0, int(query.data.split(":")[2]))
     data = await state.get_data()
     draft = dict(data.get("camp_draft") or {})
     draft["duration_hours"] = hours
@@ -2074,15 +2099,115 @@ async def cb_camp_builder_setdur(
 @router.message(AdminDiscountsSG.camp_input_dur)
 async def msg_camp_builder_dur(message: Message, state: FSMContext, db_manager: DatabaseManager):
     hours = _parse_duration_hours(message.text or "")
-    if hours is None or hours <= 0:
+    if hours is None or hours < 0:
         await message.answer(
-            "⚠️ مدت مثبت معتبر وارد کنید (مثلاً <code>24h</code> یا <code>7d</code>).",
+            "⚠️ مدت معتبر وارد کنید (مثلاً <code>24h</code> یا <code>7d</code> یا <code>0</code>).",
             parse_mode="HTML",
         )
         return
     data = await state.get_data()
     draft = dict(data.get("camp_draft") or {})
     draft["duration_hours"] = hours
+    await state.update_data(camp_draft=draft)
+    await _show_camp_draft(message, state, db_manager)
+
+
+@router.callback_query(F.data == "camp_b:max_total")
+async def cb_camp_builder_max_total(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminDiscountsSG.camp_input_max_total)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="♾ نامحدود", callback_data="camp_b:setmt:0"),
+                InlineKeyboardButton(text="۲۰ بار", callback_data="camp_b:setmt:20"),
+                InlineKeyboardButton(text="۵۰ بار", callback_data="camp_b:setmt:50"),
+                InlineKeyboardButton(text="۱۰۰ بار", callback_data="camp_b:setmt:100"),
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="camp_b:back")],
+        ]
+    )
+    await safe_edit_message(
+        query,
+        text="🌍 حداکثر تعداد استفادهٔ کل این کمپین در میان همهٔ کاربران (پس از رسیدن به این عدد کمپین خودکار تمام می‌شود؛ <code>0</code> = نامحدود):",
+        reply_markup=kb,
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("camp_b:setmt:"))
+async def cb_camp_builder_set_max_total(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    val = max(0, int(query.data.split(":")[2]))
+    data = await state.get_data()
+    draft = dict(data.get("camp_draft") or {})
+    draft["max_total_claims"] = val
+    await state.update_data(camp_draft=draft)
+    await _show_camp_draft(query, state, db_manager)
+    await query.answer()
+
+
+@router.message(AdminDiscountsSG.camp_input_max_total)
+async def msg_camp_builder_max_total(
+    message: Message, state: FSMContext, db_manager: DatabaseManager
+):
+    raw = _normalize_digits(message.text or "")
+    if not raw.isdigit():
+        await message.answer("⚠️ عدد صحیح غیرمنفی (یا 0 برای نامحدود) وارد کنید.")
+        return
+    data = await state.get_data()
+    draft = dict(data.get("camp_draft") or {})
+    draft["max_total_claims"] = int(raw)
+    await state.update_data(camp_draft=draft)
+    await _show_camp_draft(message, state, db_manager)
+
+
+@router.callback_query(F.data == "camp_b:max_user")
+async def cb_camp_builder_max_user(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminDiscountsSG.camp_input_max_user)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="♾ نامحدود", callback_data="camp_b:setmu:0"),
+                InlineKeyboardButton(text="۱ بار", callback_data="camp_b:setmu:1"),
+                InlineKeyboardButton(text="۳ بار", callback_data="camp_b:setmu:3"),
+                InlineKeyboardButton(text="۵ بار", callback_data="camp_b:setmu:5"),
+            ],
+            [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="camp_b:back")],
+        ]
+    )
+    await safe_edit_message(
+        query,
+        text="👤 هر کاربر حداکثر چند بار می‌تواند از این کمپین کد تخفیف بگیرد؟ (<code>0</code> = نامحدود):",
+        reply_markup=kb,
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("camp_b:setmu:"))
+async def cb_camp_builder_set_max_user(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    val = max(0, int(query.data.split(":")[2]))
+    data = await state.get_data()
+    draft = dict(data.get("camp_draft") or {})
+    draft["max_claims_per_user"] = val
+    await state.update_data(camp_draft=draft)
+    await _show_camp_draft(query, state, db_manager)
+    await query.answer()
+
+
+@router.message(AdminDiscountsSG.camp_input_max_user)
+async def msg_camp_builder_max_user(
+    message: Message, state: FSMContext, db_manager: DatabaseManager
+):
+    raw = _normalize_digits(message.text or "")
+    if not raw.isdigit():
+        await message.answer("⚠️ عدد صحیح غیرمنفی (یا 0 برای نامحدود) وارد کنید.")
+        return
+    data = await state.get_data()
+    draft = dict(data.get("camp_draft") or {})
+    draft["max_claims_per_user"] = int(raw)
     await state.update_data(camp_draft=draft)
     await _show_camp_draft(message, state, db_manager)
 
@@ -2377,11 +2502,7 @@ async def cb_camp_builder_save(
         await query.answer("⚠️ مدت زمان ایونت باید بیشتر از صفر باشد!", show_alert=True)
         return
 
-    ends_at = (
-        datetime.now(timezone.utc) + timedelta(hours=dur_hours)
-        if ctype == CampaignType.TIME_EVENT.value and dur_hours > 0
-        else None
-    )
+    ends_at = datetime.now(timezone.utc) + timedelta(hours=dur_hours) if dur_hours > 0 else None
     rpkg_ids = [int(x) for x in draft.get("reward_allowed_pkg_ids") or []]
     rpkg_str = ",".join(str(x) for x in rpkg_ids) if rpkg_ids else None
 
@@ -2393,6 +2514,8 @@ async def cb_camp_builder_save(
             min_amount_toman=max(0, int(draft.get("min_amount_toman", 0))),
             channels_json=json.dumps(channels, ensure_ascii=False) if channels else None,
             ends_at=ends_at,
+            max_total_claims=max(0, int(draft.get("max_total_claims", 0))),
+            max_claims_per_user=max(0, int(draft.get("max_claims_per_user", 0))),
             reward_discount_type=draft["reward_discount_type"],
             reward_value=int(draft["reward_value"]),
             reward_config_type_id=draft.get("reward_config_type_id"),

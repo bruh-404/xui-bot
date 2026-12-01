@@ -727,6 +727,8 @@ def checkout_confirm_keyboard(
     can_afford: bool = True,
     lang: str = "fa",
     shortfall_display: str | None = None,
+    has_discount_applied: bool = False,
+    eligible_count: int = 0,
 ) -> InlineKeyboardMarkup:
     buttons = []
     if can_afford:
@@ -750,11 +752,18 @@ def checkout_confirm_keyboard(
         buttons.append(
             [InlineKeyboardButton(text=tr(lang, "BTN_WALLET_TOPUP"), callback_data="wallet:topup")]
         )
-    if not has_code:
+    disc_btn_txt = (
+        tr(lang, "BTN_CHECKOUT_CHANGE_DISCOUNT", n=eligible_count)
+        if eligible_count > 0
+        else tr(lang, "BTN_CHECKOUT_DISCOUNT")
+    )
+    buttons.append([InlineKeyboardButton(text=disc_btn_txt, callback_data="checkout:discount")])
+    if has_discount_applied or has_code:
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=tr(lang, "BTN_CHECKOUT_DISCOUNT"), callback_data="checkout:discount"
+                    text=tr(lang, "BTN_CHECKOUT_DISABLE_DISCOUNT"),
+                    callback_data="checkout:disc_off",
                 )
             ]
         )

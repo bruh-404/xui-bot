@@ -147,6 +147,8 @@ async def check_user_missing_chats(
 def is_campaign_within_schedule(camp: RewardCampaign, now: datetime | None = None) -> bool:
     if not camp.is_active:
         return False
+    if camp.max_total_claims > 0 and camp.total_claims_count >= camp.max_total_claims:
+        return False
     cur = now or utc_now()
     st = _ensure_utc(camp.starts_at)
     en = _ensure_utc(camp.ends_at)
@@ -183,6 +185,7 @@ class CampaignService:
         if still_usable:
             return True
         prog.active_discount_id = None
+        prog.unlocked_at = now
         await session.flush()
         return False
 
@@ -249,6 +252,8 @@ class CampaignService:
                 return None
 
             prog = await camp_repo.get_or_create_progress(camp.id, beneficiary_tg_id)
+            if camp.max_claims_per_user > 0 and prog.claims_count >= camp.max_claims_per_user:
+                return None
             if await self._is_locked_on_unused_code(session, camp, prog):
                 return None
 
@@ -259,7 +264,13 @@ class CampaignService:
             prog.progress_count += 1
             threshold = max(1, camp.threshold)
             if prog.progress_count >= threshold:
-                prog.progress_count -= threshold
+                if not await camp_repo.try_increment_total_claims(camp.id):
+                    prog.progress_count = min(prog.progress_count, threshold)
+                    await session.flush()
+                    return None
+                prog.progress_count = (
+                    0 if camp.lock_until_used else (prog.progress_count - threshold)
+                )
                 issued, ct_name, pkg_names = await self._issue_reward_in_session(
                     session, camp, beneficiary_tg_id, prog
                 )
@@ -407,13 +418,9 @@ class CampaignService:
         for cid, chats in active_camps:
             if not chats:
                 continue
-            missing = await check_user_missing_chats(self.bot, invitee_tg_id, chats)
-            if not missing:
-                dc = await self._apply_credit_and_maybe_reward(
-                    cid, referrer_id, f"chref:{invitee_tg_id}"
-                )
-                if dc:
-                    rewards.append(dc)
+            _, _, dc = await self.check_referrer_channel_invites(referrer_id, cid)
+            if dc:
+                rewards.append(dc)
         return rewards
 
     async def check_referrer_channel_invites(
@@ -426,23 +433,86 @@ class CampaignService:
                 return 0, 1, None
             chats = parse_channels_json(camp.channels_json)
             threshold = max(1, camp.threshold)
+            prog = await camp_repo.get_or_create_progress(campaign_id, referrer_tg_id)
+            if camp.max_claims_per_user > 0 and prog.claims_count >= camp.max_claims_per_user:
+                return prog.progress_count, threshold, None
+            if await self._is_locked_on_unused_code(session, camp, prog):
+                return prog.progress_count, threshold, None
+            used_keys = await camp_repo.list_credit_keys(campaign_id)
+            unlocked_at = _ensure_utc(prog.unlocked_at)
             invitees = await CustomerRepository(session).list_referrals_of(referrer_tg_id)
-
-        last_reward: DiscountCode | None = None
-        if chats and self.bot:
+            candidates = []
             for inv in invitees:
                 if inv.telegram_id == referrer_tg_id:
                     continue
-                missing = await check_user_missing_chats(self.bot, inv.telegram_id, chats)
-                if not missing:
-                    dc = await self._apply_credit_and_maybe_reward(
-                        campaign_id, referrer_tg_id, f"chref:{inv.telegram_id}"
-                    )
-                    if dc:
-                        last_reward = dc
+                if f"chref:{inv.telegram_id}" in used_keys:
+                    continue
+                inv_joined = _ensure_utc(inv.joined_at)
+                if unlocked_at and inv_joined and inv_joined < unlocked_at:
+                    continue
+                candidates.append(inv.telegram_id)
+
+        if not chats or not self.bot:
+            return 0, threshold, None
+
+        live_valid: list[int] = []
+        for inv_id in candidates:
+            missing = await check_user_missing_chats(self.bot, inv_id, chats)
+            if not missing:
+                live_valid.append(inv_id)
+
+        issued: DiscountCode | None = None
+        ct_name: str | None = None
+        pkg_names: list[str] = []
+        camp_name = ""
 
         async with self.db_manager.session() as session:
-            prog = await CampaignRepository(session).get_or_create_progress(
-                campaign_id, referrer_tg_id
+            camp_repo = CampaignRepository(session)
+            camp = await camp_repo.get_by_id(campaign_id)
+            if not camp or not is_campaign_within_schedule(camp):
+                return 0, threshold, None
+            prog = await camp_repo.get_or_create_progress(campaign_id, referrer_tg_id)
+            if camp.max_claims_per_user > 0 and prog.claims_count >= camp.max_claims_per_user:
+                return prog.progress_count, threshold, None
+            if await self._is_locked_on_unused_code(session, camp, prog):
+                return prog.progress_count, threshold, None
+
+            if len(live_valid) < threshold:
+                prog.progress_count = len(live_valid)
+                await session.flush()
+                return prog.progress_count, threshold, None
+
+            to_spend = live_valid[:threshold]
+            recorded_ids: list[int] = []
+            for inv_id in to_spend:
+                ok = await camp_repo.try_record_credit(
+                    campaign_id, referrer_tg_id, f"chref:{inv_id}"
+                )
+                if ok:
+                    recorded_ids.append(inv_id)
+            if len(recorded_ids) < threshold:
+                prog.progress_count = len(recorded_ids)
+                await session.flush()
+                return prog.progress_count, threshold, None
+
+            if not await camp_repo.try_increment_total_claims(campaign_id):
+                await session.flush()
+                return 0, threshold, None
+
+            prog.progress_count = 0
+            issued, ct_name, pkg_names = await self._issue_reward_in_session(
+                session, camp, referrer_tg_id, prog
             )
-            return prog.progress_count, threshold, last_reward
+            camp_name = camp.name
+            await session.flush()
+
+        if issued and self.bot:
+            await self.discount_service.notify_user_new_discount(
+                referrer_tg_id,
+                issued,
+                is_referral=True,
+                target_ct_name=ct_name,
+                allowed_pkg_names=pkg_names,
+                campaign_name=camp_name,
+            )
+        return 0, threshold, issued

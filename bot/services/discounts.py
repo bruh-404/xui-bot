@@ -172,6 +172,74 @@ class DiscountService:
         final_price = max(0, gross_price_toman - discount_amt)
         return True, discount_amt, final_price, None, dc
 
+    async def list_eligible_discounts_in_session(
+        self,
+        session: AsyncSession,
+        customer: Customer,
+        gross_price_toman: int,
+        config_type_id: int | None = None,
+        package_id: int | None = None,
+        lang: str | None = None,
+    ) -> list[dict]:
+        disc_repo = DiscountRepository(session)
+        candidates = await disc_repo.list_active_public_and_user_codes(customer.telegram_id)
+        eligible: list[dict] = []
+        far_future = datetime(9999, 12, 31, tzinfo=timezone.utc)
+        for dc in candidates:
+            ok, disc_amt, final_price, _, _ = await self.validate_code_in_session(
+                session,
+                dc.code,
+                customer,
+                gross_price_toman,
+                config_type_id=config_type_id,
+                package_id=package_id,
+                lang=lang,
+            )
+            if ok and disc_amt > 0:
+                vu = _ensure_utc(dc.valid_until)
+                eligible.append(
+                    {
+                        "discount_id": dc.id,
+                        "code": dc.code,
+                        "discount_type": dc.discount_type,
+                        "value": dc.value,
+                        "discount_amount": disc_amt,
+                        "final_price": final_price,
+                        "is_personal": dc.owner_tg_id is not None,
+                        "valid_until": vu,
+                    }
+                )
+        eligible.sort(
+            key=lambda item: (
+                -int(item["discount_amount"]),
+                not bool(item["is_personal"]),
+                item["valid_until"] or far_future,
+                int(item["discount_id"]),
+            )
+        )
+        return eligible
+
+    async def list_eligible_discounts(
+        self,
+        customer_tg_id: int,
+        gross_price_toman: int,
+        config_type_id: int | None = None,
+        package_id: int | None = None,
+        lang: str | None = None,
+    ) -> list[dict]:
+        async with self.db_manager.session() as session:
+            customer = await CustomerRepository(session).get_by_id(customer_tg_id)
+            if not customer:
+                return []
+            return await self.list_eligible_discounts_in_session(
+                session,
+                customer,
+                gross_price_toman,
+                config_type_id=config_type_id,
+                package_id=package_id,
+                lang=lang or customer.language,
+            )
+
     async def validate_code(
         self,
         code_str: str,
