@@ -1,11 +1,3 @@
-"""initial_schema
-
-Revision ID: ee9ebd660c9a
-Revises:
-Create Date: 2026-10-28 20:55:06.118029
-
-"""
-
 from typing import Sequence, Union
 
 import sqlalchemy as sa

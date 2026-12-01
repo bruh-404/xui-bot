@@ -1,11 +1,3 @@
-"""add_store_wallet_referral_test_finance
-
-Revision ID: 4c40be4e690c
-Revises: ee9ebd660c9a
-Create Date: 2026-11-28 14:50:06.273924
-
-"""
-
 from typing import Sequence, Union
 
 import sqlalchemy as sa

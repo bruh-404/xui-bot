@@ -203,7 +203,7 @@ On Windows PowerShell, activate `.venv\Scripts\Activate.ps1` before installing d
 | Variable | Description |
 | --- | --- |
 | `BOT_TOKEN` | Telegram Bot API token from BotFather |
-| `SUPER_ADMIN_ID` | Numeric Telegram user ID of the sole bot administrator |
+| `SUPER_ADMIN_ID` | Numeric Telegram user ID of the Super Admin (can add sub-admins in-bot) |
 | `PANEL_URL` | Full base URL to `MHSanaei/3x-ui` including port and web base path |
 | `PANEL_USERNAME` | Panel login username |
 | `PANEL_PASSWORD` | Panel login password |
@@ -216,6 +216,18 @@ On Windows PowerShell, activate `.venv\Scripts\Activate.ps1` before installing d
 | `ENFORCER_INTERVAL_SECONDS` | Quota/expiry check interval in seconds (default `60`) |
 | `NOTIFY_INTERVAL_MINUTES` | Low-balance/expiry/renewal alert interval in minutes (default `15`) |
 | `CLEANUP_INTERVAL_MINUTES` | Expired client auto-cleanup interval in minutes (default `60`) |
+
+---
+
+## Bot Commands
+
+| Command | Scope | Purpose |
+| --- | --- | --- |
+| `/start` | Private | Open storefront menu (supports referral & campaign deep links) |
+| `/menu` | Private | Return to the main customer/admin menu |
+| `/lang` | Private | Switch interface language (`English` / `فارسی` / `Deutsch`) |
+| `/admin` | Private (Admin) | Open Admin Management Panel |
+| `/setreceiptgroup` | Group (Admin) | Bind the current group as the verified payment Receipts Group |
 
 ---
 

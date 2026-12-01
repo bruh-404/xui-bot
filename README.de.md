@@ -202,7 +202,7 @@ Unter Windows PowerShell vorab `.venv\Scripts\Activate.ps1` aktivieren.
 | Variable | Beschreibung |
 | --- | --- |
 | `BOT_TOKEN` | Telegram-Bot-Token von BotFather |
-| `SUPER_ADMIN_ID` | Numerische Telegram-ID des einzigen Haupt-Administrators |
+| `SUPER_ADMIN_ID` | Numerische Telegram-ID des Super-Admins (kann weitere Sub-Admins im Bot anlegen) |
 | `PANEL_URL` | Basis-URL zu `MHSanaei/3x-ui` inkl. Port und webBasePath |
 | `PANEL_USERNAME` | Benutzername für das Panel |
 | `PANEL_PASSWORD` | Passwort für das Panel |
@@ -215,6 +215,18 @@ Unter Windows PowerShell vorab `.venv\Scripts\Activate.ps1` aktivieren.
 | `ENFORCER_INTERVAL_SECONDS` | Prüfintervall für Kontingent/Ablauf in Sekunden (Standard `60`) |
 | `NOTIFY_INTERVAL_MINUTES` | Intervall für Kunden- und Serverwarnungen in Minuten (Standard `15`) |
 | `CLEANUP_INTERVAL_MINUTES` | Bereinigungsintervall abgelaufener Clients in Minuten (Standard `60`) |
+
+---
+
+## Bot-Befehle
+
+| Befehl | Bereich | Funktion |
+| --- | --- | --- |
+| `/start` | Privat | Shop-Menü öffnen (inkl. Empfehlungs- & Kampagnen-Links) |
+| `/menu` | Privat | Zurück zum Hauptmenü |
+| `/lang` | Privat | Sprache wechseln (`Deutsch` / `English` / `فارسی`) |
+| `/admin` | Privat (Admin) | Admin-Verwaltungspanel öffnen |
+| `/setreceiptgroup` | Gruppe (Admin) | Aktuelle Gruppe als verifizierte Zahlungsbeleg-Gruppe verknüpfen |
 
 ---
 
