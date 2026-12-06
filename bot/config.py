@@ -26,6 +26,12 @@ class Settings(BaseSettings):
 
     custom_sub_url: str = Field(default="", alias="CUSTOM_SUB_URL")
 
+    webapp_enabled: bool = Field(default=True, alias="WEBAPP_ENABLED")
+    webapp_host: str = Field(default="127.0.0.1", alias="WEBAPP_HOST")
+    webapp_port: int = Field(default=8787, alias="WEBAPP_PORT")
+    webapp_domain: str = Field(default="", alias="WEBAPP_DOMAIN")
+    webapp_url: str = Field(default="", alias="WEBAPP_URL")
+
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     enforcer_interval_seconds: int = Field(default=60, alias="ENFORCER_INTERVAL_SECONDS")
     notify_interval_minutes: int = Field(default=15, alias="NOTIFY_INTERVAL_MINUTES")

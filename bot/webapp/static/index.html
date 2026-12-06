@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VPN Store Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">⚡</span>
+        <div>
+          <div class="brand-title" id="hdr-title">VPN Store</div>
+          <div class="brand-sub" id="hdr-user">...</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <select id="lang-select" class="pill-select">
+          <option value="fa">🇮🇷 FA</option>
+          <option value="en">🇬🇧 EN</option>
+          <option value="de">🇩🇪 DE</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="balance-strip" id="balance-strip">
+      <div>
+        <div class="lbl" data-i18n="wallet_avail">موجودی آزاد</div>
+        <div class="val" id="bal-avail">—</div>
+      </div>
+      <div id="bal-res-wrap" class="hidden">
+        <div class="lbl" data-i18n="wallet_blocked">بلوکه تمدید</div>
+        <div class="val warn" id="bal-res">—</div>
+      </div>
+    </div>
+
+    <main id="view-root" class="view-root">
+      <div class="loader">Loading...</div>
+    </main>
+
+    <nav class="bottom-nav" id="bottom-nav">
+      <button class="nav-btn active" data-tab="services"><span>📦</span><small data-i18n="tab_services">سرویس‌ها</small></button>
+      <button class="nav-btn" data-tab="shop"><span>🛒</span><small data-i18n="tab_shop">خرید</small></button>
+      <button class="nav-btn" data-tab="wallet"><span>👛</span><small data-i18n="tab_wallet">کیف پول</small></button>
+      <button class="nav-btn" data-tab="apps"><span>📱</span><small data-i18n="tab_apps">اپ و آموزش</small></button>
+      <button class="nav-btn hidden" id="nav-admin" data-tab="admin"><span>🛠</span><small data-i18n="tab_admin">مدیریت</small></button>
+    </nav>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <b id="modal-title"></b>
+        <button class="icon-btn" id="modal-close">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

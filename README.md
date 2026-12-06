@@ -77,6 +77,12 @@ This project is a standalone management, storefront, and automation client built
 - **Scheduled & On-Demand Backups + Safe Restore:** Backs up the **Bot SQLite DB** (`sqlite3.backup`), all active **3x-ui Panels** (`GET /panel/api/server/getDb`), or **Both** to any configured Telegram Channel, Group, or Forum Topic (`/setbackups`) with Jalali & Gregorian dated captions. Enforces **period-based retention** (e.g., keeping the last 4 monthly backups and auto-deleting older messages from the channel/group). Includes one-click on-demand backup and validated **Restore** (`PRAGMA integrity_check` + automatic pre-restore safety snapshot for Bot DB; `POST /panel/api/server/importdb` for 3x-ui panels).
 - **Telegram Topics Hub & Support CRM Forum:** Bind payment receipts (`/setreceipts`), tutorials (`/settutorials`), app files (`/setappfiles`), backups (`/setbackups`), and a dedicated **Support CRM Forum** (`/setsupportforum`) to forum topics or standalone groups. Customer tickets (`#T-XXXX`) auto-create a dedicated per-customer topic with an auto-updating **Pinned Live Profile Card** (account info, wallet balance, transactions, all active & historical configs), post an **Unanswered Ticket Alert** in `General` (auto-deleted as soon as an admin replies from either the topic or `General`), and maintain a **Pinned Master Users Directory** in `General` that hides inactive config tags after 3 days of inactivity while preserving full detail inside each customer's topic.
 
+### 8. Telegram Mini App (Web App), 1-Click Apps, Payment Gateways & CLI Manager
+- **Telegram Mini App (FastAPI + Responsive SPA):** Runs alongside the bot with cryptographic Telegram `initData` (`HMAC-SHA256`) authentication, automatic Dark/Light theme sync, and instant `FA / EN / DE` switching. Customers get visual usage/time meters, 1-click app import, QR codes, side-by-side plan comparison, wallet/gateway top-ups, gifts, video tutorials, and support tickets. Admins unlock a live dashboard with 7-day sales charts, host/panel health, instant user search, 1-click receipt approval/rejection, instant backup, and live feature toggles.
+- **20-App Multi-Platform Catalog, 1-Click Redirector & Customizable Video Tutorials:** Full catalog for Android (`v2rayNG`, `Hiddify`, `Happ`, `Karing`, `v2RayTun`, `NekoBox`, `FlClash`), iOS (`Streisand`, `Happ`, `V2Box`, `Shadowrocket`, `Hiddify`, `Karing`, `v2RayTun`, `FoXray`), and Desktop (`Hiddify`, `v2rayN`, `Happ`, `Clash Verge Rev`, `Karing`) with an HTTPS 1-click redirector (`/open/{app}`), automatic 24h GitHub Releases & store link updater (configurable interval + manual refresh), direct Telegram installer file delivery (`/setappfiles`), bundled starter MP4 tutorial videos, and fully editable tutorials synced with `/settutorials`.
+- **Modular Iranian & International Payment Gateways (with Visual Setup Guides):** Every gateway can be toggled ON/OFF independently in Admin Settings with step-by-step text + rendered PNG visual guides: **Telegram Stars (`XTR`)**, **OxaPay**, **NOWPayments**, **Direct TON / USDT Wallet** (zero-fee Memo verification), **Zibal**, **ZarinPal**, and **Auto-SMS Card-to-Card** (unique-amount matching + secured `/webhooks/sms-card`).
+- **Interactive Terminal CLI (`xui-bot`) & SSL-Enabled Installer:** Upgraded `install.sh` installs the global `xui-bot` terminal manager for issuing/renewing Let's Encrypt SSL (`acme.sh` / `certbot` + Nginx auto-port 443/2083 detection), changing Web App domain, viewing live status & SSL days remaining, restarting, viewing logs, and updating from GitHub.
+
 ---
 
 ## Project Structure
@@ -89,6 +95,7 @@ xui-bot/
 │   ├── db/
 │   │   ├── extra_repository.py
 │   │   ├── models.py
+│   │   ├── phase4_repository.py
 │   │   ├── session.py
 │   │   ├── repository.py
 │   │   ├── store_repository.py
@@ -103,6 +110,7 @@ xui-bot/
 │   │   └── adapters/
 │   ├── services/
 │   │   ├── anti_spam.py
+│   │   ├── apps_tutorials.py
 │   │   ├── backup.py
 │   │   ├── billing.py
 │   │   ├── campaigns.py
@@ -110,6 +118,7 @@ xui-bot/
 │   │   ├── enforcer.py
 │   │   ├── excel.py
 │   │   ├── finance.py
+│   │   ├── gateways.py
 │   │   ├── gifts.py
 │   │   ├── store.py
 │   │   ├── support_crm.py
@@ -121,8 +130,10 @@ xui-bot/
 │   │   ├── admin_discounts.py
 │   │   ├── admin_panels.py
 │   │   ├── admin_store.py
+│   │   ├── apps_tutorials.py
 │   │   ├── billing.py
 │   │   ├── create_user.py
+│   │   ├── gateways.py
 │   │   ├── gifts.py
 │   │   ├── middlewares.py
 │   │   ├── start.py
@@ -130,14 +141,22 @@ xui-bot/
 │   │   ├── support.py
 │   │   ├── users.py
 │   │   └── wallet.py
+│   ├── webapp/
+│   │   ├── auth.py
+│   │   ├── server.py
+│   │   └── static/
 │   └── ui/
 │       ├── formatters.py
+│       ├── gateway_guides.py
 │       ├── i18n.py
 │       ├── i18n_data.py
 │       ├── keyboards.py
 │       ├── qr.py
 │       └── texts_fa.py
+├── assets/
+│   └── tutorials/
 ├── scripts/
+│   ├── cli.py
 │   └── preflight.py
 ├── docs/
 │   └── panel-api-notes.md

@@ -10,6 +10,7 @@ from bot.db.extra_repository import SupportTicketRepository
 from bot.db.models import TicketStatus
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import BotSettingsRepository
+from bot.handlers.apps_tutorials import sync_hub_group_post
 from bot.handlers.middlewares import safe_edit_message
 from bot.services.support_crm import SupportCRMService
 from bot.ui import texts_fa
@@ -303,6 +304,13 @@ async def on_support_forum_admin_message(
         message.sender_chat and message.chat and message.sender_chat.id == message.chat.id
     )
     if not (is_admin or is_super_admin or is_anon_adm):
+        return
+
+    if await sync_hub_group_post(message, db_manager):
+        try:
+            await message.reply("✅ فایل/آموزش با موفقیت در ربات بروزرسانی شد.")
+        except Exception:
+            pass
         return
 
     async with db_manager.session() as session:

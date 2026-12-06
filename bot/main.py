@@ -7,7 +7,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
 from bot.config import Settings, get_settings
 from bot.db.session import DatabaseManager
@@ -17,8 +17,10 @@ from bot.handlers import (
     admin_discounts,
     admin_panels,
     admin_store,
+    apps_tutorials,
     billing,
     create_user,
+    gateways,
     gifts,
     start,
     store,
@@ -29,12 +31,14 @@ from bot.handlers import (
 from bot.handlers.middlewares import AuthMiddleware
 from bot.panel.client import PanelClient
 from bot.panel.manager import PanelManager
+from bot.services.apps_tutorials import AppsTutorialsService
 from bot.services.backup import BackupService
 from bot.services.billing import BillingService
 from bot.services.campaigns import CampaignService
 from bot.services.discounts import DiscountService
 from bot.services.enforcer import EnforcerService
 from bot.services.finance import FinanceService
+from bot.services.gateways import PaymentGatewayService
 from bot.services.gifts import GiftService
 from bot.services.store import StoreService
 from bot.services.support_crm import SupportCRMService
@@ -165,6 +169,17 @@ async def main() -> None:
         bot=bot,
     )
     gift_service = GiftService(db_manager=db_manager, store_service=store_service, bot=bot)
+    apps_service = AppsTutorialsService(
+        db_manager=db_manager, default_webapp_url=settings.webapp_url
+    )
+    await apps_service.ensure_defaults()
+    gateway_service = PaymentGatewayService(
+        db_manager=db_manager,
+        bot=bot,
+        campaign_service=campaign_service,
+        support_crm_service=support_crm_service,
+        default_webapp_url=settings.webapp_url,
+    )
     backup_service = BackupService(
         db_manager=db_manager,
         panel_client=panel_client,
@@ -202,6 +217,13 @@ async def main() -> None:
         id="scheduled_backups_check",
         replace_existing=True,
     )
+    enforcer.scheduler.add_job(
+        apps_service.refresh_links,
+        "interval",
+        hours=1,
+        id="apps_links_auto_check",
+        replace_existing=True,
+    )
     enforcer.start()
 
     dp["settings"] = settings
@@ -215,6 +237,8 @@ async def main() -> None:
     dp["wallet_service"] = wallet_service
     dp["store_service"] = store_service
     dp["gift_service"] = gift_service
+    dp["apps_service"] = apps_service
+    dp["gateway_service"] = gateway_service
     dp["backup_service"] = backup_service
     dp["support_crm_service"] = support_crm_service
     dp["finance_service"] = finance_service
@@ -226,6 +250,8 @@ async def main() -> None:
 
     dp.include_router(start.router)
     dp.include_router(gifts.router)
+    dp.include_router(gateways.router)
+    dp.include_router(apps_tutorials.router)
     dp.include_router(wallet.router)
     dp.include_router(store.router)
     dp.include_router(admin_backup.router)
@@ -238,6 +264,41 @@ async def main() -> None:
     dp.include_router(admin.router)
     dp.include_router(support.router)
 
+    web_server = None
+    web_task = None
+    if settings.webapp_enabled:
+        import uvicorn
+
+        from bot.webapp.server import create_webapp
+
+        web_ctx = {
+            "settings": settings,
+            "bot": bot,
+            "db_manager": db_manager,
+            "panel_client": panel_client,
+            "panel_manager": panel_manager,
+            "user_service": user_service,
+            "discount_service": discount_service,
+            "wallet_service": wallet_service,
+            "store_service": store_service,
+            "gift_service": gift_service,
+            "apps_service": apps_service,
+            "gateway_service": gateway_service,
+            "backup_service": backup_service,
+            "support_crm_service": support_crm_service,
+        }
+        web_app = create_webapp(web_ctx)
+        uv_cfg = uvicorn.Config(
+            web_app,
+            host=settings.webapp_host,
+            port=settings.webapp_port,
+            log_level="warning",
+            access_log=False,
+        )
+        web_server = uvicorn.Server(uv_cfg)
+        web_task = asyncio.create_task(web_server.serve())
+        logger.info("Mini App API listening on %s:%s", settings.webapp_host, settings.webapp_port)
+
     try:
         await bot.set_my_commands(
             [
@@ -247,11 +308,26 @@ async def main() -> None:
                 BotCommand(command="admin", description="پنل مدیریت | Admin Panel"),
             ]
         )
+        eff_url = await apps_service.get_effective_webapp_url()
+        if eff_url and eff_url.startswith("https://"):
+            try:
+                await bot.set_chat_menu_button(
+                    menu_button=MenuButtonWebApp(text="🚀 Web App", web_app=WebAppInfo(url=eff_url))
+                )
+            except Exception as mb_err:
+                logger.warning("Could not set Web App menu button: %s", mb_err)
         await bot.delete_webhook(drop_pending_updates=True)
         logger.info("Bot is ready. Starting long polling...")
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         logger.info("Shutting down bot subsystems...")
+        if web_server is not None:
+            web_server.should_exit = True
+        if web_task is not None:
+            try:
+                await asyncio.wait_for(web_task, timeout=5)
+            except Exception:
+                web_task.cancel()
         enforcer.stop()
         await panel_manager.close_all()
         await db_manager.close()

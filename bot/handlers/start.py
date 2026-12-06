@@ -49,6 +49,7 @@ async def cmd_start_menu(
     campaign_service: CampaignService | None = None,
     gift_service=None,
     support_crm_service=None,
+    apps_service=None,
     is_super_admin: bool = False,
     is_admin: bool = False,
 ):
@@ -91,7 +92,10 @@ async def cmd_start_menu(
     )
     full_text = f"{base_welcome}\n\n{promos_text}".strip() if promos_text else base_welcome
 
-    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
+    webapp_url = await apps_service.get_effective_webapp_url() if apps_service else None
+    kb = customer_menu_keyboard(
+        is_super_admin=is_admin or is_super_admin, lang=lang, webapp_url=webapp_url
+    )
     await message.answer(text=full_text, reply_markup=kb, parse_mode="HTML")
 
     if gift_service is not None:
@@ -231,13 +235,17 @@ async def cmd_admin_panel(
 async def cb_nav_menu(
     query: CallbackQuery,
     state: FSMContext,
+    apps_service=None,
     is_super_admin: bool = False,
     is_admin: bool = False,
     lang: str = "fa",
 ):
 
     await state.clear()
-    kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
+    webapp_url = await apps_service.get_effective_webapp_url() if apps_service else None
+    kb = customer_menu_keyboard(
+        is_super_admin=is_admin or is_super_admin, lang=lang, webapp_url=webapp_url
+    )
     await safe_edit_message(query, text=tr(lang, "CUSTOMER_MENU_TITLE"), reply_markup=kb)
     await query.answer()
 

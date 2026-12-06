@@ -364,6 +364,47 @@ TRANSLATIONS_FA_EXTRA: dict[str, str] = {
     "TICKET_LIST_EMPTY": "📭 شما هنوز هیچ تیکتی ثبت نکرده‌اید.",
     "TICKET_LIST_HEADER": "📋 <b>تیکت‌های پشتیبانی شما:</b>\n",
     "TICKET_ADMIN_REPLY_HEADER": "👨‍💼 <b>پاسخ پشتیبانی (تیکت #T-{ticket_id}):</b>",
+    "BTN_OPEN_WEBAPP": "🚀 ورود به وب‌اپ گرافیکی",
+    "BTN_CUST_APPS": "📱 اپ و آموزش",
+    "BTN_ONE_CLICK_APPS": "⚡ اتصال یک‌کلیکی به اپ‌ها",
+    "BTN_TUTORIALS_LIST": "📚 آموزش‌های تصویری و ویدیویی",
+    "BTN_APP_TG_FILE": "📎 فایل نصبی مستقیم",
+    "APPS_HUB_TITLE": "📱 <b>اپلیکیشن‌ها و آموزش‌های اتصال</b>\n\nسیستم‌عامل دستگاه خود را انتخاب کنید تا آخرین نسخه برنامه‌ها و آموزش‌های تصویری را ببینید:",
+    "APPS_NONE_AVAILABLE": "⚠️ اپلیکیشن فعالی برای این پلتفرم ثبت نشده است.",
+    "APPS_PLATFORM_LIST": "⬇️ <b>لیست اپلیکیشن‌های {platform}</b>\n\nروی نام برنامه بزنید تا آخرین نسخه رسمی را دانلود کنید:",
+    "APP_FILE_NOT_SET": "⚠️ هنوز فایل مستقیمی برای این اپلیکیشن آپلود نشده است.",
+    "ONE_CLICK_CHOOSE_PLATFORM": "⚡ <b>اتصال یک‌کلیکی (خودکار)</b>\n\nسیستم‌عامل دستگاه خود را انتخاب کنید:",
+    "ONE_CLICK_APP_PROMPT": "⚡ <b>اتصال یک‌کلیکی برای <code>{name}</code></b>\n\nروی اپلیکیشن مورد نظر بزنید تا اشتراک به‌صورت خودکار وارد برنامه شود (اگر برنامه نصب نیست همان صفحه لینک دانلود آخرین نسخه را نشان می‌دهد):\n\n🔗 لینک اشتراک:\n<code>{sub_url}</code>",
+    "TUTORIALS_EMPTY": "📭 هنوز آموزشی ثبت نشده است.",
+    "TUTORIALS_TITLE": "📚 <b>آموزش‌های تصویری و ویدیویی اتصال</b>\n\nآموزش برنامه مورد نظر را انتخاب کنید:",
+    "BTN_PAY_MANUAL_CARD": "💳 کارت‌به‌کارت دستی (ارسال رسید)",
+    "PROMPT_CHOOSE_PAYMENT_METHOD": "💳 <b>انتخاب روش پرداخت برای مبلغ {amount}</b>\n\nروش دلخواه خود را انتخاب کنید:",
+    "GW_DISABLED": "⚠️ این درگاه پرداخت در حال حاضر غیرفعال است.",
+    "GW_STARS_INV_TITLE": "شارژ کیف پول با Telegram Stars",
+    "GW_STARS_INV_DESC": "شارژ آنی کیف پول به مبلغ {amount} تومان",
+    "GW_SMS_CARD_INSTRUCTIONS": (
+        "🤖 <b>کارت‌به‌کارت خودکار (تأیید آنی ۲۴ ساعته)</b>\n\n"
+        "🧾 شناسه فاکتور: <code>{ref}</code>\n"
+        "💳 شماره کارت:\n<code>{card}</code>\n"
+        "👤 به نام: <b>{holder}</b>\n\n"
+        "⚠️ <b>مهم — دقیقاً مبلغ زیر را واریز کنید:</b>\n"
+        "💰 مبلغ دقیق قابل واریز: <b>{payable} تومان</b>\n"
+        "<i>(پس از واریز، مبلغ {credit} تومان به‌طور کاملاً خودکار و بدون نیاز به ارسال رسید ظرف چند ثانیه به کیف پولتان واریز می‌شود؛ مهلت ۳۰ دقیقه)</i>"
+    ),
+    "GW_CRYPTO_DIRECT_INSTRUCTIONS": (
+        "🔐 <b>واریز مستقیم TON / USDT (کارمزد صفر)</b>\n\n"
+        "🧾 فاکتور: <code>{ref}</code>\n"
+        "🏷 <b>تگ الزامی (Memo / Comment):</b>\n<code>{memo}</code>\n\n"
+        "💎 <b>TON ({ton_amount} TON):</b>\n<code>{ton_wallet}</code>\n\n"
+        "💵 <b>USDT TRC20 ({usdt_amount} USDT):</b>\n<code>{usdt_wallet}</code>\n\n"
+        "<i>⚠️ حتماً تگ بالا را در قسمت Memo/Comment واریز TON وارد کنید، سپس دکمه بررسی تراکنش را بزنید.</i>"
+    ),
+    "BTN_GW_CHECK_TON": "🔄 بررسی و تأیید خودکار واریز TON",
+    "BTN_GW_OPEN_PAY_LINK": "🌐 ورود به صفحه پرداخت آنلاین",
+    "GW_PAY_LINK_READY": "🌐 <b>فاکتور پرداخت آنلاین آماده شد!</b>\n\n🧾 شناسه: <code>{ref}</code>\n💰 مبلغ: <b>{amount} تومان</b>\n\nروی دکمه زیر بزنید؛ پس از پرداخت موفق، کیف پول شما به‌طور خودکار شارژ خواهد شد:",
+    "GW_TON_VERIFIED_OK": "✅ تراکنش TON برای فاکتور <code>{ref}</code> تأیید و کیف پول شما شارژ شد!",
+    "GW_TON_NOT_FOUND_YET": "⏳ هنوز تراکنشی با این Memo روی شبکه TON ثبت نشده است. ۱ دقیقه دیگر دوباره بزنید.",
+    "GW_PAYMENT_SUCCESS_USER": "🎉 <b>پرداخت آنلاین ({ref}) با موفقیت انجام شد!</b>\n\n💰 مبلغ افزوده‌شده: <b>{amount}</b>\n👛 موجودی جدید کیف پول: <b>{balance}</b>",
 }
 
 TRANSLATIONS_EN: dict[str, str] = {
@@ -904,6 +945,47 @@ TRANSLATIONS_EN: dict[str, str] = {
     "TICKET_LIST_EMPTY": "📭 You have no support tickets yet.",
     "TICKET_LIST_HEADER": "📋 <b>Your Support Tickets:</b>\n",
     "TICKET_ADMIN_REPLY_HEADER": "👨‍💼 <b>Support Reply (Ticket #T-{ticket_id}):</b>",
+    "BTN_OPEN_WEBAPP": "🚀 Open Web App",
+    "BTN_CUST_APPS": "📱 Apps & Guides",
+    "BTN_ONE_CLICK_APPS": "⚡ 1-Click App Import",
+    "BTN_TUTORIALS_LIST": "📚 Video & Visual Guides",
+    "BTN_APP_TG_FILE": "📎 Direct File",
+    "APPS_HUB_TITLE": "📱 <b>VPN Apps & Connection Guides</b>\n\nSelect your device platform to download the latest apps or view setup guides:",
+    "APPS_NONE_AVAILABLE": "⚠️ No active apps configured for this platform.",
+    "APPS_PLATFORM_LIST": "⬇️ <b>{platform} Applications</b>\n\nTap any app to download the latest official release:",
+    "APP_FILE_NOT_SET": "⚠️ No direct installer file attached for this app yet.",
+    "ONE_CLICK_CHOOSE_PLATFORM": "⚡ <b>1-Click Auto Import</b>\n\nSelect your device platform:",
+    "ONE_CLICK_APP_PROMPT": "⚡ <b>1-Click Import for <code>{name}</code></b>\n\nTap your app to import automatically (if not installed, the page offers the latest download link):\n\n🔗 Subscription URL:\n<code>{sub_url}</code>",
+    "TUTORIALS_EMPTY": "📭 No tutorials published yet.",
+    "TUTORIALS_TITLE": "📚 <b>Video & Step-by-Step Guides</b>\n\nSelect a tutorial below:",
+    "BTN_PAY_MANUAL_CARD": "💳 Card-to-Card (Send Receipt)",
+    "PROMPT_CHOOSE_PAYMENT_METHOD": "💳 <b>Choose Payment Method for {amount}</b>\n\nSelect your preferred payment option:",
+    "GW_DISABLED": "⚠️ This payment gateway is currently disabled.",
+    "GW_STARS_INV_TITLE": "Wallet Top-Up via Telegram Stars",
+    "GW_STARS_INV_DESC": "Instant wallet credit of {amount} Toman",
+    "GW_SMS_CARD_INSTRUCTIONS": (
+        "🤖 <b>Auto-SMS Card-to-Card (Instant 24/7)</b>\n\n"
+        "🧾 Invoice: <code>{ref}</code>\n"
+        "💳 Card Number:\n<code>{card}</code>\n"
+        "👤 Holder: <b>{holder}</b>\n\n"
+        "⚠️ <b>Transfer the EXACT amount below:</b>\n"
+        "💰 Exact Payable Amount: <b>{payable} Toman</b>\n"
+        "<i>(Once transferred, {credit} Toman is credited automatically within seconds; valid 30 min)</i>"
+    ),
+    "GW_CRYPTO_DIRECT_INSTRUCTIONS": (
+        "🔐 <b>Direct TON / USDT Deposit (Zero Fee)</b>\n\n"
+        "🧾 Invoice: <code>{ref}</code>\n"
+        "🏷 <b>Required Memo / Comment Tag:</b>\n<code>{memo}</code>\n\n"
+        "💎 <b>TON ({ton_amount} TON):</b>\n<code>{ton_wallet}</code>\n\n"
+        "💵 <b>USDT TRC20 ({usdt_amount} USDT):</b>\n<code>{usdt_wallet}</code>\n\n"
+        "<i>⚠️ Include the exact Memo Tag above in your TON transfer, then tap Check Transaction.</i>"
+    ),
+    "BTN_GW_CHECK_TON": "🔄 Verify TON Deposit Now",
+    "BTN_GW_OPEN_PAY_LINK": "🌐 Open Payment Checkout",
+    "GW_PAY_LINK_READY": "🌐 <b>Online Payment Ready!</b>\n\n🧾 Invoice: <code>{ref}</code>\n💰 Amount: <b>{amount} Toman</b>\n\nTap below to pay; your wallet will be credited automatically upon confirmation:",
+    "GW_TON_VERIFIED_OK": "✅ TON deposit for <code>{ref}</code> verified and credited to your wallet!",
+    "GW_TON_NOT_FOUND_YET": "⏳ Transaction not detected on TON blockchain yet. Please retry in 1 minute.",
+    "GW_PAYMENT_SUCCESS_USER": "🎉 <b>Online payment ({ref}) confirmed!</b>\n\n💰 Credited: <b>{amount}</b>\n👛 New Balance: <b>{balance}</b>",
 }
 
 TRANSLATIONS_DE: dict[str, str] = {
@@ -1444,4 +1526,45 @@ TRANSLATIONS_DE: dict[str, str] = {
     "TICKET_LIST_EMPTY": "📭 Sie haben noch keine Support-Tickets.",
     "TICKET_LIST_HEADER": "📋 <b>Ihre Support-Tickets:</b>\n",
     "TICKET_ADMIN_REPLY_HEADER": "👨‍💼 <b>Support-Antwort (Ticket #T-{ticket_id}):</b>",
+    "BTN_OPEN_WEBAPP": "🚀 Web-App öffnen",
+    "BTN_CUST_APPS": "📱 Apps & Hilfe",
+    "BTN_ONE_CLICK_APPS": "⚡ 1-Klick-App-Import",
+    "BTN_TUTORIALS_LIST": "📚 Video-Anleitungen",
+    "BTN_APP_TG_FILE": "📎 Direkte Datei",
+    "APPS_HUB_TITLE": "📱 <b>VPN-Apps & Anleitungen</b>\n\nWählen Sie Ihr Betriebssystem für Downloads und Video-Guides:",
+    "APPS_NONE_AVAILABLE": "⚠️ Keine aktiven Apps für diese Plattform verfügbar.",
+    "APPS_PLATFORM_LIST": "⬇️ <b>{platform}-Anwendungen</b>\n\nTippen Sie auf eine App für den Download:",
+    "APP_FILE_NOT_SET": "⚠️ Noch keine Installationsdatei hinterlegt.",
+    "ONE_CLICK_CHOOSE_PLATFORM": "⚡ <b>1-Klick-Import</b>\n\nWählen Sie Ihre Plattform:",
+    "ONE_CLICK_APP_PROMPT": "⚡ <b>1-Klick-Import für <code>{name}</code></b>\n\nTippen Sie auf Ihre App für den automatischen Import:\n\n🔗 Abo-Link:\n<code>{sub_url}</code>",
+    "TUTORIALS_EMPTY": "📭 Noch keine Anleitungen vorhanden.",
+    "TUTORIALS_TITLE": "📚 <b>Video- & Schritt-für-Schritt-Anleitungen</b>\n\nWählen Sie eine Anleitung:",
+    "BTN_PAY_MANUAL_CARD": "💳 Banküberweisung (Beleg senden)",
+    "PROMPT_CHOOSE_PAYMENT_METHOD": "💳 <b>Zahlungsmethode für {amount} wählen</b>\n\nBitte wählen Sie eine Option:",
+    "GW_DISABLED": "⚠️ Dieses Zahlungsgateway ist derzeit deaktiviert.",
+    "GW_STARS_INV_TITLE": "Aufladung mit Telegram Stars",
+    "GW_STARS_INV_DESC": "Sofortige Gutschrift von {amount} Toman",
+    "GW_SMS_CARD_INSTRUCTIONS": (
+        "🤖 <b>Auto-SMS Überweisung (24/7 sofort)</b>\n\n"
+        "🧾 Rechnung: <code>{ref}</code>\n"
+        "💳 Kartennummer:\n<code>{card}</code>\n"
+        "👤 Inhaber: <b>{holder}</b>\n\n"
+        "⚠️ <b>Bitte überweisen Sie EXAKT folgenden Betrag:</b>\n"
+        "💰 Exakter Betrag: <b>{payable} Toman</b>\n"
+        "<i>(Gutschrift von {credit} Toman erfolgt automatisch; gültig 30 Min.)</i>"
+    ),
+    "GW_CRYPTO_DIRECT_INSTRUCTIONS": (
+        "🔐 <b>Direkte TON / USDT Einzahlung (0% Gebühr)</b>\n\n"
+        "🧾 Rechnung: <code>{ref}</code>\n"
+        "🏷 <b>Pflicht-Memo / Kommentar:</b>\n<code>{memo}</code>\n\n"
+        "💎 <b>TON ({ton_amount} TON):</b>\n<code>{ton_wallet}</code>\n\n"
+        "💵 <b>USDT TRC20 ({usdt_amount} USDT):</b>\n<code>{usdt_wallet}</code>\n\n"
+        "<i>⚠️ Memo-Tag zwingend angeben und danach auf Prüfen tippen.</i>"
+    ),
+    "BTN_GW_CHECK_TON": "🔄 TON-Einzahlung jetzt prüfen",
+    "BTN_GW_OPEN_PAY_LINK": "🌐 Online-Zahlung öffnen",
+    "GW_PAY_LINK_READY": "🌐 <b>Zahlungslink bereit!</b>\n\n🧾 Rechnung: <code>{ref}</code>\n💰 Betrag: <b>{amount} Toman</b>\n\nNach erfolgreicher Zahlung wird Ihr Guthaben automatisch gutgeschrieben:",
+    "GW_TON_VERIFIED_OK": "✅ TON-Zahlung für <code>{ref}</code> bestätigt und gutgeschrieben!",
+    "GW_TON_NOT_FOUND_YET": "⏳ Noch keine passende TON-Transaktion gefunden. Bitte in 1 Min. erneut prüfen.",
+    "GW_PAYMENT_SUCCESS_USER": "🎉 <b>Online-Zahlung ({ref}) bestätigt!</b>\n\n💰 Gutgeschrieben: <b>{amount}</b>\n👛 Neues Guthaben: <b>{balance}</b>",
 }

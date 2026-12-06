@@ -13,6 +13,8 @@ pydantic>=2.6.4
 pydantic-settings>=2.2.1
 python-dotenv>=1.0.1
 psutil>=6.0.0
+fastapi>=0.115.0
+uvicorn>=0.30.0
 
 pytest>=8.1.1
 pytest-asyncio>=0.23.5

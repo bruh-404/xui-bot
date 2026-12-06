@@ -217,6 +217,31 @@ class BotSettings(Base):
     support_forum_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     support_directory_msg_ids: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    apps_auto_update_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    apps_auto_update_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    apps_last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    webapp_public_url: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+    gw_stars_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_stars_rate_toman: Mapped[int] = mapped_column(BigInteger, default=1500, nullable=False)
+    gw_oxapay_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_oxapay_merchant_key: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    gw_nowpayments_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_nowpayments_api_key: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    gw_nowpayments_ipn_secret: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    gw_crypto_direct_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_ton_wallet: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    gw_usdt_trc20_wallet: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    gw_ton_rate_toman: Mapped[int] = mapped_column(BigInteger, default=250000, nullable=False)
+    gw_zibal_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_zibal_merchant: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    gw_zarinpal_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_zarinpal_merchant: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    gw_sms_card_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    gw_sms_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
@@ -925,3 +950,77 @@ class SupportMessage(Base):
     )
 
     ticket: Mapped[SupportTicket] = relationship(back_populates="messages")
+
+
+class ClientApp(Base):
+    __tablename__ = "client_apps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    deep_link_template: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(16), default="direct", nullable=False)
+    github_repo: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    asset_keyword: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    download_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    store_fallback_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    latest_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_status_ok: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    telegram_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    telegram_file_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class TutorialItem(Base):
+    __tablename__ = "tutorial_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    app_slug: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    title_fa: Mapped[str] = mapped_column(String(128), nullable=False)
+    title_en: Mapped[str] = mapped_column(String(128), nullable=False)
+    title_de: Mapped[str] = mapped_column(String(128), nullable=False)
+    body_fa: Mapped[str] = mapped_column(Text, nullable=False)
+    body_en: Mapped[str] = mapped_column(Text, nullable=False)
+    body_de: Mapped[str] = mapped_column(Text, nullable=False)
+    media_type: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    media_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    local_media_path: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    source_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    source_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class PaymentInvoice(Base):
+    __tablename__ = "payment_invoices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invoice_ref: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    gateway: Mapped[str] = mapped_column(String(24), index=True, nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    payable_amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
+    pay_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    crypto_currency: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    crypto_amount: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    memo_tag: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )

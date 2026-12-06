@@ -75,6 +75,12 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 - **Geplante & Sofort-Backups + Sicheres Restore:** Sichert die **Bot-SQLite-DB**, alle aktiven **3x-ui-Panels** (`getDb`) oder **beides** in einen Kanal, eine Gruppe oder ein Forum-Topic (`/setbackups`) inklusive Datums-Caption. Unterstützt **periodenbasierte Aufbewahrung** (ältere Backup-Nachrichten werden automatisch gelöscht) sowie sicheres **Restore** inkl. Integritätsprüfung (`PRAGMA integrity_check`) und automatischer Vorsicherung.
 - **Telegram-Topics-Hub & Support-CRM-Forum:** Verknüpft Zahlungsbelege (`/setreceipts`), Anleitungen (`/settutorials`), App-Dateien (`/setappfiles`), Backups (`/setbackups`) und ein dediziertes **Support-CRM-Forum** (`/setsupportforum`). Kunden-Tickets (`#T-XXXX`) erstellen automatisch ein eigenes Kunden-Topic mit sich live aktualisierender **angepinnter Profilkarte**, posten unbeantwortete Tickets in `General` (automatische Löschung nach Admin-Antwort aus Topic oder `General`) und pflegen ein angepinntes **Nutzerverzeichnis** in `General` mit 3-Tage-Regel für inaktive Tarife.
 
+### 8. Telegram Mini App (Web-App), 1-Klick-Apps, Zahlungsgateways & Server-CLI
+- **Telegram Mini App (FastAPI + Responsive SPA):** Läuft direkt mit dem Bot über `HMAC-SHA256`-geprüfte Telegram-`initData`, synchronisiert Hell-/Dunkel-Design automatisch und schaltet live zwischen `FA / EN / DE` um. Enthält grafische Traffic-/Laufzeitkarten, 1-Klick-App-Import, QR-Codes, Tarifvergleich, Wallet/Gateways, Geschenke, Video-Anleitungen, Support-Tickets sowie ein **Admin-Dashboard** (7-Tage-Umsatzchart, Host-/Panelstatus, Nutzersuche, 1-Klick-Belegfreigabe, Sofort-Backup und Funktionsschalter).
+- **20-App-Katalog, 1-Klick-Redirector & Anpassbare Video-Tutorials:** Vollständige Unterstützung für Android, iOS und Desktop inkl. HTTPS-Redirector (`/open/{app}`), automatischem 24h-Updater über GitHub Releases & App-Stores, direktem Dateiversand (`/setappfiles`), mitgelieferten MP4-Startervideos und live editierbaren Anleitungen (`/settutorials`).
+- **Modulare Zahlungsgateways (inkl. PNG-Einrichtungsgrafiken):** Einzeln schaltbare Gateways mit Text- und PNG-Anleitung: **Telegram Stars (`XTR`)**, **OxaPay**, **NOWPayments**, **Direkt TON / USDT**, **Zibal**, **ZarinPal** und **Auto-SMS-Überweisung** (`/webhooks/sms-card`).
+- **Interaktive Terminal-CLI (`xui-bot`) & SSL-Installer:** `install.sh` installiert den globalen Befehl `xui-bot` zur automatischen Let's-Encrypt-SSL-Einrichtung (`acme.sh` / `certbot` + Nginx Port 443/2083), Domainwechsel, Live-Status, Neustart, Logs und GitHub-Updates.
+
 ---
 
 ## Projektstruktur
@@ -87,6 +93,7 @@ xui-bot/
 │   ├── db/
 │   │   ├── extra_repository.py
 │   │   ├── models.py
+│   │   ├── phase4_repository.py
 │   │   ├── session.py
 │   │   ├── repository.py
 │   │   ├── store_repository.py
@@ -101,6 +108,7 @@ xui-bot/
 │   │   └── adapters/
 │   ├── services/
 │   │   ├── anti_spam.py
+│   │   ├── apps_tutorials.py
 │   │   ├── backup.py
 │   │   ├── billing.py
 │   │   ├── campaigns.py
@@ -108,6 +116,7 @@ xui-bot/
 │   │   ├── enforcer.py
 │   │   ├── excel.py
 │   │   ├── finance.py
+│   │   ├── gateways.py
 │   │   ├── gifts.py
 │   │   ├── store.py
 │   │   ├── support_crm.py
@@ -119,8 +128,10 @@ xui-bot/
 │   │   ├── admin_discounts.py
 │   │   ├── admin_panels.py
 │   │   ├── admin_store.py
+│   │   ├── apps_tutorials.py
 │   │   ├── billing.py
 │   │   ├── create_user.py
+│   │   ├── gateways.py
 │   │   ├── gifts.py
 │   │   ├── middlewares.py
 │   │   ├── start.py
@@ -128,14 +139,22 @@ xui-bot/
 │   │   ├── support.py
 │   │   ├── users.py
 │   │   └── wallet.py
+│   ├── webapp/
+│   │   ├── auth.py
+│   │   ├── server.py
+│   │   └── static/
 │   └── ui/
 │       ├── formatters.py
+│       ├── gateway_guides.py
 │       ├── i18n.py
 │       ├── i18n_data.py
 │       ├── keyboards.py
 │       ├── qr.py
 │       └── texts_fa.py
+├── assets/
+│   └── tutorials/
 ├── scripts/
+│   ├── cli.py
 │   └── preflight.py
 ├── docs/
 │   └── panel-api-notes.md

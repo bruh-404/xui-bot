@@ -1,6 +1,6 @@
 import math
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from bot.db.models import BotUser, UserStatus
 from bot.ui import texts_fa
@@ -546,25 +546,45 @@ def server_status_keyboard(lang: str = "fa") -> InlineKeyboardMarkup:
     )
 
 
-def customer_menu_keyboard(is_super_admin: bool = False, lang: str = "fa") -> InlineKeyboardMarkup:
-
-    rows = [
+def customer_menu_keyboard(
+    is_super_admin: bool = False,
+    lang: str = "fa",
+    webapp_url: str | None = None,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if webapp_url and webapp_url.startswith("https://"):
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_OPEN_WEBAPP"),
+                    web_app=WebAppInfo(url=webapp_url),
+                )
+            ]
+        )
+    rows.extend(
         [
-            InlineKeyboardButton(text=tr(lang, "BTN_CUST_BUY"), callback_data="cust:buy"),
-            InlineKeyboardButton(text=tr(lang, "BTN_CUST_TEST"), callback_data="cust:test"),
-        ],
-        [
-            InlineKeyboardButton(
-                text=tr(lang, "BTN_CUST_MY_PACKAGES"), callback_data="cust:mypackages"
-            ),
-            InlineKeyboardButton(text=tr(lang, "BTN_CUST_WALLET"), callback_data="cust:wallet"),
-        ],
-        [
-            InlineKeyboardButton(text=tr(lang, "BTN_CUST_REFERRAL"), callback_data="cust:referral"),
-            InlineKeyboardButton(text=tr(lang, "BTN_CUST_SUPPORT"), callback_data="cust:support"),
-            InlineKeyboardButton(text=tr(lang, "BTN_LANGUAGE"), callback_data="cust:lang"),
-        ],
-    ]
+            [
+                InlineKeyboardButton(text=tr(lang, "BTN_CUST_BUY"), callback_data="cust:buy"),
+                InlineKeyboardButton(text=tr(lang, "BTN_CUST_TEST"), callback_data="cust:test"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_CUST_MY_PACKAGES"), callback_data="cust:mypackages"
+                ),
+                InlineKeyboardButton(text=tr(lang, "BTN_CUST_WALLET"), callback_data="cust:wallet"),
+                InlineKeyboardButton(text=tr(lang, "BTN_CUST_APPS"), callback_data="cust:apps"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_CUST_REFERRAL"), callback_data="cust:referral"
+                ),
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_CUST_SUPPORT"), callback_data="cust:support"
+                ),
+                InlineKeyboardButton(text=tr(lang, "BTN_LANGUAGE"), callback_data="cust:lang"),
+            ],
+        ]
+    )
     if is_super_admin:
         rows.append(
             [
@@ -889,6 +909,11 @@ def my_package_details_keyboard(
         [
             InlineKeyboardButton(
                 text=tr(lang, "BTN_MYPKG_QR"), callback_data=f"mypkg:qr:{bot_user_id}"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_ONE_CLICK_APPS"), callback_data=f"mypkg:open_apps:{bot_user_id}"
             )
         ],
     ]

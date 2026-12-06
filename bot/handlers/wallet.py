@@ -95,11 +95,13 @@ async def cb_wallet_topup_start(
     query: CallbackQuery,
     state: FSMContext,
     wallet_service: WalletService,
+    gateway_service=None,
     lang: str = "fa",
     currency: str = "IRT",
 ):
     card_num, _, channel_id, eur_rate, usd_rate = await wallet_service.get_card_and_rates()
-    if not card_num or not channel_id:
+    enabled_gws = await gateway_service.list_enabled_gateways() if gateway_service else []
+    if (not card_num or not channel_id) and not enabled_gws:
         await query.answer(tr(lang, "NO_PAYMENT_CONFIG"), show_alert=True)
         return
 
@@ -120,20 +122,56 @@ async def cb_wallet_topup_start(
     await query.answer()
 
 
-@router.callback_query(WalletTopupSG.waiting_amount, F.data.startswith("topup_amt:"))
-async def cb_topup_quick_amount(
-    query: CallbackQuery,
+async def _show_topup_methods_or_card(
+    target: CallbackQuery | Message,
     state: FSMContext,
     wallet_service: WalletService,
-    lang: str = "fa",
-    currency: str = "IRT",
-):
-    amount = int(query.data.split(":")[1])
-    card_num, card_holder, _, eur_rate, usd_rate = await wallet_service.get_card_and_rates()
+    gateway_service,
+    amount: int,
+    lang: str,
+    currency: str,
+) -> None:
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from bot.ui.gateway_guides import GATEWAY_META
+
+    (
+        card_num,
+        card_holder,
+        channel_id,
+        eur_rate,
+        usd_rate,
+    ) = await wallet_service.get_card_and_rates()
+    enabled_gws = await gateway_service.list_enabled_gateways() if gateway_service else []
+    amt_disp = format_currency_amount(amount, currency, eur_rate, usd_rate, lang=lang)
+
+    if enabled_gws:
+        rows: list[list[InlineKeyboardButton]] = []
+        if card_num and channel_id:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=tr(lang, "BTN_PAY_MANUAL_CARD"),
+                        callback_data=f"topup_card:{amount}",
+                    )
+                ]
+            )
+        title_key = "title_fa" if lang == "fa" else ("title_en" if lang == "en" else "title_de")
+        for gw in enabled_gws:
+            meta = GATEWAY_META.get(gw)
+            lbl = meta[title_key] if meta else gw
+            rows.append([InlineKeyboardButton(text=lbl, callback_data=f"gwpay:{gw}:{amount}")])
+        rows.append([InlineKeyboardButton(text=tr(lang, "BTN_CANCEL"), callback_data="nav:cancel")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
+        txt = tr(lang, "PROMPT_CHOOSE_PAYMENT_METHOD", amount=amt_disp)
+        if isinstance(target, CallbackQuery):
+            await safe_edit_message(target, text=txt, reply_markup=kb)
+        else:
+            await target.answer(text=txt, reply_markup=kb, parse_mode="HTML")
+        return
+
     await state.update_data(topup_amount=amount)
     await state.set_state(WalletTopupSG.waiting_receipt)
-
-    amt_disp = format_currency_amount(amount, currency, eur_rate, usd_rate, lang=lang)
     toman_equiv = f" ({amount:,} Toman)" if currency != "IRT" else ""
     text = tr(
         lang,
@@ -143,7 +181,38 @@ async def cb_topup_quick_amount(
         card_number=card_num or "—",
         card_holder=card_holder or tr(lang, "DEFAULT_ADMIN_NAME"),
     )
-    await safe_edit_message(query, text=text, reply_markup=cancel_keyboard(lang=lang))
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=text, reply_markup=cancel_keyboard(lang=lang))
+    else:
+        await target.answer(text=text, reply_markup=cancel_keyboard(lang=lang), parse_mode="HTML")
+
+
+@router.callback_query(F.data.startswith("topup_card:"))
+async def cb_topup_manual_card_selected(
+    query: CallbackQuery,
+    state: FSMContext,
+    wallet_service: WalletService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    amount = int(query.data.split(":")[1])
+    await _show_topup_methods_or_card(query, state, wallet_service, None, amount, lang, currency)
+    await query.answer()
+
+
+@router.callback_query(WalletTopupSG.waiting_amount, F.data.startswith("topup_amt:"))
+async def cb_topup_quick_amount(
+    query: CallbackQuery,
+    state: FSMContext,
+    wallet_service: WalletService,
+    gateway_service=None,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    amount = int(query.data.split(":")[1])
+    await _show_topup_methods_or_card(
+        query, state, wallet_service, gateway_service, amount, lang, currency
+    )
     await query.answer()
 
 
@@ -152,10 +221,11 @@ async def msg_topup_custom_amount(
     message: Message,
     state: FSMContext,
     wallet_service: WalletService,
+    gateway_service=None,
     lang: str = "fa",
     currency: str = "IRT",
 ):
-    card_num, card_holder, _, eur_rate, usd_rate = await wallet_service.get_card_and_rates()
+    _, _, _, eur_rate, usd_rate = await wallet_service.get_card_and_rates()
     amount = parse_user_amount_to_toman(
         message.text or "", currency=currency, eur_rate=eur_rate, usd_rate=usd_rate
     )
@@ -164,21 +234,9 @@ async def msg_topup_custom_amount(
             tr(lang, "INVALID_TOPUP_CURR", example=_amount_example(currency, lang))
         )
         return
-
-    await state.update_data(topup_amount=amount)
-    await state.set_state(WalletTopupSG.waiting_receipt)
-
-    amt_disp = format_currency_amount(amount, currency, eur_rate, usd_rate, lang=lang)
-    toman_equiv = f" ({amount:,} Toman)" if currency != "IRT" else ""
-    text = tr(
-        lang,
-        "PROMPT_SEND_RECEIPT_CURR",
-        amount_display=amt_disp,
-        toman_equiv=toman_equiv,
-        card_number=card_num or "—",
-        card_holder=card_holder or tr(lang, "DEFAULT_ADMIN_NAME"),
+    await _show_topup_methods_or_card(
+        message, state, wallet_service, gateway_service, amount, lang, currency
     )
-    await message.answer(text=text, reply_markup=cancel_keyboard(lang=lang), parse_mode="HTML")
 
 
 @router.message(WalletTopupSG.waiting_receipt)

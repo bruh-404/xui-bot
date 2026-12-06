@@ -4,6 +4,7 @@ set -e
 INSTALL_DIR="/opt/xui-bot"
 SERVICE_NAME="xui-bot.service"
 SYSTEMD_PATH="/etc/systemd/system/${SERVICE_NAME}"
+CLI_BIN="/usr/local/bin/xui-bot"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -15,9 +16,9 @@ NC='\033[0m'
 
 print_banner() {
     echo -e "${CYAN}${BOLD}"
-    echo "=========================================================="
-    echo "       3x-ui Telegram Store & Management Bot Setup"
-    echo "=========================================================="
+    echo "╭──────────────────────────────────────────────────────────╮"
+    echo "│    ⚡ 3x-ui Telegram Store, Mini App & SSL Installer     │"
+    echo "╰──────────────────────────────────────────────────────────╯"
     echo -e "${NC}"
 }
 
@@ -44,12 +45,12 @@ check_os() {
 install_packages() {
     echo -e "\n${BLUE}در حال بررسی و نصب پیش‌نیازهای سیستم...${NC}"
     apt-get update -qq
-    apt-get install -y -qq python3 python3-venv python3-pip curl git
+    apt-get install -y -qq python3 python3-venv python3-pip curl git nginx openssl
     echo -e "${GREEN}پیش‌نیازها نصب شدند.${NC}"
 }
 
 prompt_config() {
-    echo -e "\n${CYAN}${BOLD}--- تنظیمات اولیه ربات ---${NC}"
+    echo -e "\n${CYAN}${BOLD}--- تنظیمات اولیه ربات و وب‌اپ ---${NC}"
 
     while true; do
         read -rp "1. توکن ربات تلگرام (از @BotFather): " BOT_TOKEN
@@ -99,6 +100,11 @@ prompt_config() {
     else
         PANEL_VERIFY_SSL="false"
     fi
+
+    read -rp "8. دامنه وب‌اپ تلگرام برای SSL خودکار (اختیاری، مثال: app.example.com): " WEBAPP_DOMAIN
+    WEBAPP_DOMAIN="${WEBAPP_DOMAIN#https://}"
+    WEBAPP_DOMAIN="${WEBAPP_DOMAIN#http://}"
+    WEBAPP_DOMAIN="${WEBAPP_DOMAIN%/}"
 }
 
 deploy_files() {
@@ -124,6 +130,15 @@ deploy_files() {
     echo -e "${GREEN}محیط مجازی آماده شد.${NC}"
 }
 
+install_cli_command() {
+    cat > "${CLI_BIN}" <<'EOF'
+#!/usr/bin/env bash
+exec /opt/xui-bot/.venv/bin/python /opt/xui-bot/scripts/cli.py "$@"
+EOF
+    chmod +x "${CLI_BIN}"
+    echo -e "${GREEN}دستور مدیریتی CLI نصب شد: ${BOLD}xui-bot${NC}"
+}
+
 write_env_file() {
     echo -e "\n${BLUE}در حال نوشتن فایل تنظیمات (.env)...${NC}"
     cat > "${INSTALL_DIR}/.env" <<EOF
@@ -139,6 +154,12 @@ PANEL_TIMEOUT=15.0
 DATABASE_URL=sqlite+aiosqlite:///data/bot.db
 EXCEL_OUTPUT_DIR=data/billing
 ARCHIVE_DIR=data/archive
+
+WEBAPP_ENABLED=true
+WEBAPP_HOST=127.0.0.1
+WEBAPP_PORT=8787
+WEBAPP_DOMAIN=${WEBAPP_DOMAIN}
+WEBAPP_URL=
 
 LOG_LEVEL=INFO
 ENFORCER_INTERVAL_SECONDS=60
@@ -205,13 +226,20 @@ setup_systemd() {
     echo -e "${GREEN}سرویس ${SERVICE_NAME} فعال شد.${NC}"
 }
 
+setup_ssl_if_configured() {
+    if [ -n "$WEBAPP_DOMAIN" ]; then
+        echo -e "\n${BLUE}در حال دریافت گواهی SSL و تنظیم Nginx برای ${WEBAPP_DOMAIN}...${NC}"
+        "${INSTALL_DIR}/.venv/bin/python" "${INSTALL_DIR}/scripts/cli.py" ssl "$WEBAPP_DOMAIN" || true
+    fi
+}
+
 print_success() {
-    echo -e "\n${GREEN}${BOLD}==========================================================${NC}"
-    echo -e "${GREEN}${BOLD}نصب ربات با موفقیت به پایان رسید.${NC}"
-    echo -e "${GREEN}${BOLD}==========================================================${NC}"
+    echo -e "\n${GREEN}${BOLD}╭──────────────────────────────────────────────────────────╮${NC}"
+    echo -e "${GREEN}${BOLD}│          ✅ نصب ربات با موفقیت به پایان رسید             │${NC}"
+    echo -e "${GREEN}${BOLD}╰──────────────────────────────────────────────────────────╯${NC}"
     echo -e "شناسه ادمین اصلی: ${BOLD}${SUPER_ADMIN_ID}${NC}"
     echo -e "مسیر نصب: ${BOLD}${INSTALL_DIR}${NC}"
-    echo -e "بررسی وضعیت: ${BOLD}systemctl status ${SERVICE_NAME}${NC}"
+    echo -e "پنل CLI مدیریت سرور (SSL / دامنه / ریستارت): ${CYAN}${BOLD}xui-bot${NC}"
     echo -e "\nدر تلگرام دستور ${CYAN}${BOLD}/start${NC} و برای پنل مدیریت ${CYAN}${BOLD}/admin${NC} را بزنید.\n"
 }
 
@@ -222,10 +250,12 @@ cmd_install() {
     install_packages
     prompt_config
     deploy_files
+    install_cli_command
     write_env_file
     run_preflight_check
     run_migrations
     setup_systemd
+    setup_ssl_if_configured
     print_success
 }
 
@@ -241,6 +271,7 @@ cmd_update() {
 
     "${INSTALL_DIR}/.venv/bin/pip" install -r requirements.txt -q
     "${INSTALL_DIR}/.venv/bin/alembic" upgrade head
+    install_cli_command
 
     systemctl start "${SERVICE_NAME}"
     echo -e "${GREEN}ربات به‌روزرسانی و مجدداً راه‌اندازی شد.${NC}"
@@ -253,13 +284,23 @@ cmd_reconfigure() {
     write_env_file
     run_preflight_check
     systemctl restart "${SERVICE_NAME}"
+    setup_ssl_if_configured
     echo -e "${GREEN}تنظیمات اعمال و سرویس ری‌استارت شد.${NC}"
 }
 
 cmd_status() {
-    systemctl status "${SERVICE_NAME}" --no-pager
+    "${INSTALL_DIR}/.venv/bin/python" "${INSTALL_DIR}/scripts/cli.py" status || systemctl status "${SERVICE_NAME}" --no-pager
     echo -e "\n${CYAN}--- لاگ‌های اخیر ---${NC}"
     journalctl -u "${SERVICE_NAME}" -n 20 --no-pager
+}
+
+cmd_ssl() {
+    check_root
+    "${INSTALL_DIR}/.venv/bin/python" "${INSTALL_DIR}/scripts/cli.py" ssl "$@"
+}
+
+cmd_cli() {
+    "${INSTALL_DIR}/.venv/bin/python" "${INSTALL_DIR}/scripts/cli.py" "$@"
 }
 
 cmd_uninstall() {
@@ -279,8 +320,9 @@ cmd_uninstall() {
     if [[ "$CONFIRM_DEL" =~ ^[yY]$ ]]; then
         systemctl stop "${SERVICE_NAME}" 2>/dev/null || true
         systemctl disable "${SERVICE_NAME}" 2>/dev/null || true
-        rm -f "${SYSTEMD_PATH}"
+        rm -f "${SYSTEMD_PATH}" "${CLI_BIN}" /etc/nginx/sites-enabled/xui-bot /etc/nginx/sites-available/xui-bot
         systemctl daemon-reload
+        systemctl reload nginx 2>/dev/null || true
         rm -rf "${INSTALL_DIR}"
         echo -e "${GREEN}حذف با موفقیت انجام شد.${NC}"
     else
@@ -289,6 +331,7 @@ cmd_uninstall() {
 }
 
 ACTION="${1:-install}"
+shift || true
 
 case "$ACTION" in
     install)
@@ -303,12 +346,18 @@ case "$ACTION" in
     status)
         cmd_status
         ;;
+    ssl|domain)
+        cmd_ssl "$@"
+        ;;
+    cli)
+        cmd_cli "$@"
+        ;;
     uninstall)
         cmd_uninstall
         ;;
     *)
         echo -e "${RED}دستور نامعتبر است.${NC}"
-        echo "استفاده: $0 [install | update | reconfigure | status | uninstall]"
+        echo "استفاده: $0 [install | update | reconfigure | status | ssl <domain> | cli | uninstall]"
         exit 1
         ;;
 esac

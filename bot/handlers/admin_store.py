@@ -1387,6 +1387,12 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
                 InlineKeyboardButton(text="💾 بکاپ و بازیابی", callback_data="adm:backups"),
             ],
             [
+                InlineKeyboardButton(
+                    text="💳 درگاه‌های پرداخت (ایرانی/خارجی)", callback_data="adm:gateways"
+                ),
+                InlineKeyboardButton(text="📱 اپلیکیشن‌ها و آموزش‌ها", callback_data="adm:apps_menu"),
+            ],
+            [
                 InlineKeyboardButton(text="💳 تنظیم کارت بانکی", callback_data="adm:set_card"),
                 InlineKeyboardButton(text="👥 گروه رسیدها", callback_data="adm:set_channel"),
             ],
