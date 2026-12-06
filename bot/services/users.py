@@ -862,3 +862,86 @@ class UserService:
                 panel_id=user.panel_id,
             )
             return links, sub_url
+
+    async def revoke_and_regenerate_link(
+        self,
+        user_id: int,
+        actor_id: int,
+        *,
+        is_super_admin: bool = False,
+        customer_tg_id: int | None = None,
+    ) -> tuple[BotUser, list[str], str]:
+        async with self._get_user_lock(user_id):
+            async with self.db_manager.session() as session:
+                user_repo = UserRepository(session)
+                audit_repo = AuditLogRepository(session)
+                user = await user_repo.get_by_id(user_id)
+                if not user or user.status == UserStatus.DELETED.value:
+                    raise ValueError("user_not_found")
+                if customer_tg_id is not None:
+                    if user.customer_tg_id != customer_tg_id and not is_super_admin:
+                        raise PermissionError("access_denied")
+                elif not is_super_admin and user.owner_admin_id != actor_id:
+                    raise PermissionError("access_denied")
+
+                adapter = await self.get_adapter(user.panel_id)
+                new_uuid = str(uuid.uuid4())
+                new_sub_id = secrets.token_hex(8)
+                expiry_ms = (
+                    0
+                    if user.no_expiry
+                    else int(
+                        (
+                            user.expiry_at.replace(tzinfo=timezone.utc)
+                            if user.expiry_at.tzinfo is None
+                            else user.expiry_at
+                        ).timestamp()
+                        * 1000
+                    )
+                )
+                is_enabled = user.status == UserStatus.ACTIVE.value
+                grouped = self._group_clients_by_email(user.clients)
+                for email, _, ib_ids in grouped:
+                    c_data = ClientData(
+                        id=new_uuid,
+                        email=email,
+                        totalGB=user.total_bytes,
+                        expiryTime=expiry_ms,
+                        enable=is_enabled,
+                        subId=new_sub_id,
+                        limitIp=user.limit_ip,
+                        limitHwid=user.limit_hwid,
+                        tgId=user.customer_tg_id or 0,
+                    )
+                    ok = await adapter.update_client(email, c_data, inbound_ids=ib_ids)
+                    if not ok:
+                        raise RuntimeError("panel_update_failed")
+
+                now = utc_now()
+                await user_repo.update_link_identity(user_id, new_sub_id, new_uuid, now)
+                await audit_repo.log(
+                    admin_id=actor_id,
+                    action="REVOKE_REGENERATE_LINK",
+                    target=user.name,
+                    details=f"Rotated UUID and sub_id to {new_sub_id}",
+                )
+                updated_user = await user_repo.get_by_id(user_id)
+                panel_id = user.panel_id
+                instances = [
+                    {"inbound_id": c.inbound_id, "email": c.email, "client_uuid": new_uuid}
+                    for c in user.clients
+                ]
+
+            sub_url = await self.get_sub_url(new_sub_id, panel_id=panel_id)
+            all_inbounds = await adapter.list_inbounds()
+            inbound_dict = {ib.id: ib for ib in all_inbounds}
+            links = await self.fetch_links_with_fallback(
+                adapter,
+                new_sub_id,
+                sub_url,
+                instances,
+                inbound_dict,
+                new_uuid,
+                panel_id=panel_id,
+            )
+            return updated_user, links, sub_url

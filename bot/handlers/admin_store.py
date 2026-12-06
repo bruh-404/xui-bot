@@ -1375,9 +1375,16 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="🎛 کنترل قابلیت‌ها (ریجن / تمدید خودکار / ترافیک اضافه / نامحدود)",
+                    text="🎛 کنترل قابلیت‌ها (ریجن / تمدید خودکار / کادو / ریست لینک)",
                     callback_data="adm:feature_toggles",
                 )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🗂 گروه‌ها و تاپیک‌ها (رسید / بکاپ / پشتیبانی / آموزش)",
+                    callback_data="adm:hubs",
+                ),
+                InlineKeyboardButton(text="💾 بکاپ و بازیابی", callback_data="adm:backups"),
             ],
             [
                 InlineKeyboardButton(text="💳 تنظیم کارت بانکی", callback_data="adm:set_card"),
@@ -1430,10 +1437,16 @@ async def cb_force_join_menu(query: CallbackQuery, state: FSMContext, db_manager
         chs = await RequiredChannelRepository(session).list_all(active_only=False)
 
     st_txt = "🟢 فعال" if s.force_join_enabled else "🔴 غیرفعال"
+    scope_txt = (
+        "🧪 فقط هنگام دریافت اکانت تست"
+        if getattr(s, "force_join_scope", "all") == "test_only"
+        else "🌐 کل ربات (اجباری برای همه بخش‌ها)"
+    )
     lines = [
         "📣 <b>تنظیمات عضویت اجباری کانال / گروه</b>\n",
         f"📊 وضعیت فعلی: <b>{st_txt}</b>",
-        "<i>کاربران عادی پیش از استفاده از ربات باید عضو تمام کانال‌ها/گروه‌های زیر باشند (ادمین‌ها معاف‌اند).</i>",
+        f"🎯 محدوده اعمال: <b>{scope_txt}</b>",
+        "<i>کاربران عادی پیش از استفاده باید عضو تمام کانال‌ها/گروه‌های زیر باشند (ادمین‌ها معاف‌اند).</i>",
     ]
     rows: list[list[InlineKeyboardButton]] = [
         [
@@ -1443,7 +1456,13 @@ async def cb_force_join_menu(query: CallbackQuery, state: FSMContext, db_manager
                 else "🟢 فعال کردن عضویت اجباری",
                 callback_data="adm:fjoin_tog",
             )
-        ]
+        ],
+        [
+            InlineKeyboardButton(
+                text="🎯 تغییر محدوده (کل ربات ⇄ فقط تست)",
+                callback_data="adm:fjoin_scope",
+            )
+        ],
     ]
     if chs:
         lines.append("\n📋 <b>کانال‌ها و گروه‌های ثبت‌شده:</b>")
@@ -1480,6 +1499,19 @@ async def cb_force_join_toggle(
         repo = BotSettingsRepository(session)
         s = await repo.get()
         await repo.update(force_join_enabled=not s.force_join_enabled)
+    await cb_force_join_menu(query, state, db_manager)
+
+
+@router.callback_query(F.data == "adm:fjoin_scope")
+async def cb_force_join_scope_toggle(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    async with db_manager.session() as session:
+        repo = BotSettingsRepository(session)
+        s = await repo.get()
+        cur = getattr(s, "force_join_scope", "all") or "all"
+        nxt = "test_only" if cur == "all" else "all"
+        await repo.update(force_join_scope=nxt)
     await cb_force_join_menu(query, state, db_manager)
 
 
@@ -1764,7 +1796,7 @@ async def verify_receipt_group(
     return True, int(chat.id), title, ""
 
 
-@router.message(F.text.regexp(r"^/setreceiptgroup(@\w+)?$"))
+@router.message(F.text.regexp(r"^/(setreceiptgroup|setreceipts)(@\w+)?$"))
 async def cmd_set_receipt_group(
     message: Message,
     db_manager: DatabaseManager,
@@ -1775,7 +1807,7 @@ async def cmd_set_receipt_group(
         return
     if not message.chat or message.chat.type not in ("group", "supergroup"):
         await message.answer(
-            "👥 برای تنظیم خودکار، دستور <code>/setreceiptgroup</code> را داخل <b>گروه رسیدها</b> (جایی که ربات ادمین است) ارسال کنید.",
+            "👥 برای تنظیم خودکار، دستور <code>/setreceipts</code> یا <code>/setreceiptgroup</code> را داخل <b>گروه یا تاپیک رسیدها</b> (جایی که ربات ادمین است) ارسال کنید.",
             parse_mode="HTML",
         )
         return
@@ -1783,15 +1815,19 @@ async def cmd_set_receipt_group(
     if not ok or not chat_id:
         await message.answer(err, parse_mode="HTML")
         return
+    thread_id = getattr(message, "message_thread_id", None)
     async with db_manager.session() as session:
-        await BotSettingsRepository(session).update(receipt_channel_id=chat_id)
+        await BotSettingsRepository(session).update(
+            receipt_channel_id=chat_id, receipt_thread_id=thread_id
+        )
     try:
         await message.delete()
     except Exception:
         pass
+    t_note = f" (تاپیک #{thread_id})" if thread_id else ""
     await message.answer(
-        f"✅ گروه <b>«{title}»</b> (<code>{chat_id}</code>) با موفقیت به‌عنوان <b>گروه بررسی رسیدها</b> ثبت شد!\n"
-        "از این پس رسیدهای پرداخت در این گروه ارسال می‌شوند و پیام‌های پاسخ/تغییر قیمت شما پس از ارسال، خودکار پاک و زیر رسید ثبت خواهند شد.",
+        f"✅ گروه <b>«{title}»</b> (<code>{chat_id}</code>{t_note}) با موفقیت به‌عنوان <b>محل بررسی رسیدها</b> ثبت شد!\n"
+        "از این پس رسیدهای پرداخت در این گروه/تاپیک ارسال می‌شوند و پیام‌های پاسخ/تغییر قیمت شما پس از ارسال، خودکار پاک و زیر رسید ثبت خواهند شد.",
         parse_mode="HTML",
     )
 

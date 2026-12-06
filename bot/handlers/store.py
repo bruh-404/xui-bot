@@ -1059,6 +1059,7 @@ async def _render_my_package_detail(
         can_extra_traffic=bool(card.get("can_extra_traffic", False)),
         auto_renew_feature_enabled=bool(card.get("auto_renew_feature_enabled", False)),
         auto_renew_on=bool(user.auto_renew_enabled),
+        can_reset_link=bool(card.get("can_reset_link", False)),
     )
     if isinstance(target, CallbackQuery):
         await safe_edit_message(target, text=text, reply_markup=kb)
@@ -1290,6 +1291,80 @@ async def cb_my_package_qr(query: CallbackQuery, store_service: StoreService, la
             parse_mode="HTML",
         )
     await query.answer()
+
+
+@router.callback_query(F.data.startswith("mypkg:reset_link:"))
+async def cb_my_package_reset_link_ask(
+    query: CallbackQuery,
+    lang: str = "fa",
+):
+    user_id = int(query.data.split(":")[2])
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_CONFIRM_LINK_RESET"),
+                    callback_data=f"mypkg:reset_link_ok:{user_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_CANCEL"), callback_data=f"mypkg:view:{user_id}"
+                )
+            ],
+        ]
+    )
+    await safe_edit_message(query, text=tr(lang, "LINK_RESET_CONFIRM_WARN"), reply_markup=kb)
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("mypkg:reset_link_ok:"))
+async def cb_my_package_reset_link_exec(
+    query: CallbackQuery,
+    store_service: StoreService,
+    support_crm_service=None,
+    is_super_admin: bool = False,
+    is_admin: bool = False,
+    lang: str = "fa",
+):
+    user_id = int(query.data.split(":")[2])
+    await safe_edit_message(query, text=tr(lang, "PROCESSING_PANEL"))
+    await query.answer()
+    try:
+        bot_user, links, sub_url = await store_service.reset_customer_subscription_link(
+            customer_tg_id=query.from_user.id,
+            bot_user_id=user_id,
+            lang=lang,
+        )
+    except StoreError as e:
+        await safe_edit_message(
+            query,
+            text=e.message,
+            reply_markup=back_home_keyboard(f"mypkg:view:{user_id}", lang=lang),
+        )
+        return
+    except Exception as e:
+        logger.exception("Error resetting link for user %s: %s", user_id, e)
+        await safe_edit_message(
+            query,
+            text=tr(lang, "PANEL_COMMUNICATION_ERROR"),
+            reply_markup=back_home_keyboard(f"mypkg:view:{user_id}", lang=lang),
+        )
+        return
+
+    if support_crm_service is not None:
+        await support_crm_service.on_customer_activity(query.from_user.id)
+
+    header = tr(lang, "LINK_RESET_SUCCESS", name=bot_user.name, sub_url=sub_url)
+    if query.message and isinstance(query.message, Message):
+        await _deliver_configs_bundle(
+            query.message,
+            sub_url,
+            links,
+            header,
+            is_super_admin=is_admin or is_super_admin,
+            lang=lang,
+        )
 
 
 @router.callback_query(F.data == "cust:test")
@@ -1570,10 +1645,22 @@ async def cb_support_info(
     async with db_manager.session() as session:
         settings = await BotSettingsRepository(session).get()
         contacts = (settings.support_contacts or "").strip()
+        has_forum = bool(settings.support_forum_chat_id)
 
     if not contacts:
         contacts = tr(lang, "SUPPORT_NOT_CONFIGURED")
 
     text = tr(lang, "SUPPORT_INFO", contacts=contacts)
-    await safe_edit_message(query, text=text, reply_markup=back_home_keyboard(lang=lang))
+    rows: list[list[InlineKeyboardButton]] = []
+    if has_forum:
+        rows.append(
+            [InlineKeyboardButton(text=tr(lang, "BTN_TICKET_NEW"), callback_data="ticket:new")]
+        )
+        rows.append(
+            [InlineKeyboardButton(text=tr(lang, "BTN_TICKET_LIST"), callback_data="ticket:list")]
+        )
+    rows.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
+    await safe_edit_message(
+        query, text=text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
     await query.answer()

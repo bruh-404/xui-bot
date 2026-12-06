@@ -242,3 +242,79 @@ class PanelClient:
         except Exception as e:
             logger.warning("Error fetching subscription from %s: %s", sub_url, e)
         return []
+
+    async def download_bytes(self, path: str, is_retry: bool = False) -> bytes:
+        client = await self._get_client()
+        url = self._resolve_url(path)
+        headers: dict[str, str] = {
+            "X-Requested-With": "XMLHttpRequest",
+            "User-Agent": "Sanaei-Telegram-Bot/1.0",
+        }
+        if self._api_token:
+            headers["Authorization"] = f"Bearer {self._api_token}"
+
+        try:
+            resp = await client.get(url, headers=headers)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as e:
+            raise PanelUnavailable(f"Network error downloading {path}: {e}") from e
+        except httpx.TimeoutException as e:
+            raise PanelUnavailable(f"Timeout downloading {path}") from e
+
+        if (resp.status_code in (401, 403, 404)) and not is_retry and not self._api_token:
+            async with self._relogin_lock:
+                await self.login()
+            return await self.download_bytes(path, is_retry=True)
+
+        if resp.status_code >= 400:
+            raise PanelApiError(
+                f"HTTP {resp.status_code} for {path}",
+                status_code=resp.status_code,
+                response_text=resp.text[:200],
+            )
+        return bytes(resp.content)
+
+    async def upload_file(
+        self,
+        path: str,
+        field_name: str,
+        filename: str,
+        content: bytes,
+        is_retry: bool = False,
+    ) -> dict[str, Any]:
+        client = await self._get_client()
+        url = self._resolve_url(path)
+        headers: dict[str, str] = {
+            "X-Requested-With": "XMLHttpRequest",
+            "User-Agent": "Sanaei-Telegram-Bot/1.0",
+        }
+        if self._api_token:
+            headers["Authorization"] = f"Bearer {self._api_token}"
+        elif self.csrf_token:
+            headers["X-CSRF-Token"] = self.csrf_token
+
+        files = {field_name: (filename, content, "application/octet-stream")}
+        try:
+            resp = await client.post(url, files=files, headers=headers)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as e:
+            raise PanelUnavailable(f"Network error uploading {path}: {e}") from e
+        except httpx.TimeoutException as e:
+            raise PanelUnavailable(f"Timeout uploading {path}") from e
+
+        if (resp.status_code in (401, 403, 404)) and not is_retry and not self._api_token:
+            async with self._relogin_lock:
+                await self.login()
+            return await self.upload_file(path, field_name, filename, content, is_retry=True)
+
+        if resp.status_code >= 400:
+            raise PanelApiError(
+                f"HTTP {resp.status_code} for {path}",
+                status_code=resp.status_code,
+                response_text=resp.text[:200],
+            )
+        try:
+            data = resp.json()
+        except Exception:
+            return {"success": resp.status_code == 200}
+        if not data.get("success", False):
+            raise PanelApiError(f"Panel upload failed: {data.get('msg', 'unknown')}")
+        return data

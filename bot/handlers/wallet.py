@@ -64,11 +64,15 @@ async def cb_wallet_home(
     customer: Customer,
     state: FSMContext,
     wallet_service: WalletService,
+    db_manager: DatabaseManager,
     lang: str = "fa",
     currency: str = "IRT",
 ):
     await state.clear()
     _, _, _, eur_rate, usd_rate = await wallet_service.get_card_and_rates()
+    async with db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+        gifts_on = bool(s.gifts_enabled)
     bal_disp = format_currency_amount(
         customer.wallet_balance, currency, eur_rate, usd_rate, lang=lang
     )
@@ -79,7 +83,9 @@ async def cb_wallet_home(
         currency_label=CURRENCY_LABELS.get(currency, currency),
     )
     await safe_edit_message(
-        query, text=text, reply_markup=wallet_menu_keyboard(lang=lang, currency=currency)
+        query,
+        text=text,
+        reply_markup=wallet_menu_keyboard(lang=lang, currency=currency, gifts_enabled=gifts_on),
     )
     await query.answer()
 

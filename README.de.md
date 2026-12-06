@@ -42,8 +42,10 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 - **Automatische Verlängerung mit Guthaben-Reservierung:** Standardmäßig deaktiviert; beim Aktivieren wird der Verlängerungsbetrag im Wallet **blockiert** und für andere Käufe gesperrt (bei unzureichendem verfügbarem Guthaben werden exakter Fehlbetrag, reservierter Betrag und Hinweis zur Freigabe angezeigt). Bei deaktivierter Auto-Verlängerung erfolgen Erinnerungen **3 Tage** und **1 Tag** vor Ablauf; bei aktivierter Auto-Verlängerung entfallen Erinnerungen und die Verlängerung erfolgt automatisch.
 - **Fair-Use-Unbegrenzt-Tarife:** Nominelles Fair-Use-Volumen plus Prüfzeitraum (z. B. 14 Tage). Bei vorzeitigem Aufbrauch erfolgt eine Missbrauchswarnung (Support / Zusatz-Traffic); nach Ablauf des Zeitraums wird **nur das Volumen zurückgesetzt** (Laufzeit unverändert) — automatisch oder nach 1-Klick-Admin-Freigabe. Alle Features sind zentral im Admin-Panel (`adm:feature_toggles`) schaltbar.
 
-### 3. Pflichtbeitritt, Kampagnen & Paketgebundene Rabatte
-- **Pflichtmitgliedschaft für Kanäle/Gruppen:** Vom Admin umschaltbare Beitrittsprüfung für einen oder mehrere Telegram-Kanäle/-Gruppen. Vor dem Hinzufügen prüft der Bot automatisch per Telegram-API, ob er selbst Admin/Mitglied ist, und fordert andernfalls zuerst die Aufnahme an.
+### 3. Pflichtbeitritt, Geschenkgutscheine, Kampagnen & Paketgebundene Rabatte
+- **Pflichtmitgliedschaft für Kanäle/Gruppen:** Vom Admin umschaltbare Beitrittsprüfung mit wählbarem Geltungsbereich (**Gesamter Bot** oder **Nur Test-Account**). Vor dem Hinzufügen prüft der Bot automatisch per Telegram-API, ob er selbst Admin/Mitglied ist.
+- **Geschenk- & Gutscheinsystem (Direktversand & Zeitcodes):** Kunden können Guthaben oder VPN-Pakete entweder **direkt per Telegram-ID/`@username`** (inkl. Empfänger-Vorschau, persönlicher Nachricht und automatischer Zustellung beim ersten `/start`) oder als **langen 32-Zeichen-Zeitcode** (Admin-konfigurierbare Gültigkeit, Standard 48 Std.) verschenken. Unbenutzte abgelaufene Codes können vom Käufer kostenlos neu erzeugt werden (nach Einlösung dauerhaft gesperrt).
+- **Abo-Link- & UUID-Reset:** Nutzer können geleakte Abo-Links per 2-Schritt-Bestätigung sofort widerrufen und eine neue `UUID` + `subId` auf dem `3x-ui`-Panel erzeugen, während Restvolumen und Ablaufdatum unverändert bleiben.
 - **Einheitliche Missbrauchssichere Belohnungskampagnen (6 Modelle):** Automatische Ausgabe von Prozent-, Festbetrags- oder paketgebundenen Gratis-Codes über:
   1. **Bot-Einladungen** — neue Nutzer über Empfehlungslink.
   2. **Kanal-Beitritt** — Live-Prüfung der Mitgliedschaft (einmalig pro Nutzer).
@@ -69,6 +71,10 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 - Automatischer Versand eines mehrseitigen RTL-Excel-Berichts (`openpyxl`) 2 Tage vor Serververlängerung inklusive erfolgreicher Transaktionen, Umsatz, Server-Fixkosten, dynamischen Tunnelkosten und Nettogewinn.
 - Monatliche Verkaufs-Exporte auf Abruf sowie 12-Perioden-Archivierung.
 
+### 7. Automatisches Backup/Restore & Telegram-Topics-Support-CRM
+- **Geplante & Sofort-Backups + Sicheres Restore:** Sichert die **Bot-SQLite-DB**, alle aktiven **3x-ui-Panels** (`getDb`) oder **beides** in einen Kanal, eine Gruppe oder ein Forum-Topic (`/setbackups`) inklusive Datums-Caption. Unterstützt **periodenbasierte Aufbewahrung** (ältere Backup-Nachrichten werden automatisch gelöscht) sowie sicheres **Restore** inkl. Integritätsprüfung (`PRAGMA integrity_check`) und automatischer Vorsicherung.
+- **Telegram-Topics-Hub & Support-CRM-Forum:** Verknüpft Zahlungsbelege (`/setreceipts`), Anleitungen (`/settutorials`), App-Dateien (`/setappfiles`), Backups (`/setbackups`) und ein dediziertes **Support-CRM-Forum** (`/setsupportforum`). Kunden-Tickets (`#T-XXXX`) erstellen automatisch ein eigenes Kunden-Topic mit sich live aktualisierender **angepinnter Profilkarte**, posten unbeantwortete Tickets in `General` (automatische Löschung nach Admin-Antwort aus Topic oder `General`) und pflegen ein angepinntes **Nutzerverzeichnis** in `General` mit 3-Tage-Regel für inaktive Tarife.
+
 ---
 
 ## Projektstruktur
@@ -79,6 +85,7 @@ xui-bot/
 │   ├── main.py
 │   ├── config.py
 │   ├── db/
+│   │   ├── extra_repository.py
 │   │   ├── models.py
 │   │   ├── session.py
 │   │   ├── repository.py
@@ -94,25 +101,31 @@ xui-bot/
 │   │   └── adapters/
 │   ├── services/
 │   │   ├── anti_spam.py
+│   │   ├── backup.py
 │   │   ├── billing.py
 │   │   ├── campaigns.py
 │   │   ├── discounts.py
 │   │   ├── enforcer.py
 │   │   ├── excel.py
 │   │   ├── finance.py
+│   │   ├── gifts.py
 │   │   ├── store.py
+│   │   ├── support_crm.py
 │   │   ├── users.py
 │   │   └── wallet.py
 │   ├── handlers/
 │   │   ├── admin.py
+│   │   ├── admin_backup.py
 │   │   ├── admin_discounts.py
 │   │   ├── admin_panels.py
 │   │   ├── admin_store.py
 │   │   ├── billing.py
 │   │   ├── create_user.py
+│   │   ├── gifts.py
 │   │   ├── middlewares.py
 │   │   ├── start.py
 │   │   ├── store.py
+│   │   ├── support.py
 │   │   ├── users.py
 │   │   └── wallet.py
 │   └── ui/

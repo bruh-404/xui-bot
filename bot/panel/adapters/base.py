@@ -56,3 +56,9 @@ class BasePanelAdapter(ABC):
     @abstractmethod
     async def get_all_settings(self) -> PanelSettings:
         pass
+
+    async def download_db_backup(self) -> bytes:
+        raise NotImplementedError
+
+    async def import_db_backup(self, db_bytes: bytes) -> bool:
+        raise NotImplementedError

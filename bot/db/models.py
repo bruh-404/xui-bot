@@ -64,6 +64,31 @@ class WalletTxType(StrEnum):
     RENEWAL = "renewal"
     ADMIN_ADJUST = "admin_adjust"
     REFUND = "refund"
+    GIFT_PURCHASE = "gift_purchase"
+    GIFT_RECEIVE = "gift_receive"
+
+
+class GiftType(StrEnum):
+    WALLET = "wallet"
+    PACKAGE = "package"
+
+
+class GiftDeliveryMode(StrEnum):
+    DIRECT = "direct"
+    CODE = "code"
+
+
+class GiftStatus(StrEnum):
+    ACTIVE = "active"
+    PENDING_CLAIM = "pending_claim"
+    REDEEMED = "redeemed"
+    CANCELLED = "cancelled"
+
+
+class TicketStatus(StrEnum):
+    OPEN = "open"
+    ANSWERED = "answered"
+    CLOSED = "closed"
 
 
 class ReceiptStatus(StrEnum):
@@ -165,6 +190,33 @@ class BotSettings(Base):
     expiry_reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     traffic_alerts_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
+    force_join_scope: Mapped[str] = mapped_column(String(16), default="all", nullable=False)
+    link_reset_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    link_reset_cooldown_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    gifts_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    gift_direct_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    gift_code_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    gift_code_ttl_hours: Mapped[int] = mapped_column(Integer, default=48, nullable=False)
+
+    backup_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    backup_source: Mapped[str] = mapped_column(String(16), default="both", nullable=False)
+    backup_interval_unit: Mapped[str] = mapped_column(String(16), default="days", nullable=False)
+    backup_interval_value: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    backup_retention_periods: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
+    backup_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    backup_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    backup_last_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    receipt_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tutorials_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    tutorials_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    app_files_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    app_files_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    support_forum_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    support_directory_msg_ids: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
@@ -228,6 +280,8 @@ class Customer(Base):
     language: Mapped[str] = mapped_column(String(8), default="fa", nullable=False)
     currency: Mapped[str] = mapped_column(String(8), default="IRT", nullable=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    support_topic_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    support_pin_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
@@ -419,6 +473,9 @@ class BotUser(Base):
     notified_depleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     reset_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_link_reset_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
@@ -754,3 +811,117 @@ class CampaignCredit(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class GiftVoucher(Base):
+    __tablename__ = "gift_vouchers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sender_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    gift_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    delivery_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    package_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("packages.id", ondelete="SET NULL"), nullable=True
+    )
+    config_type_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("config_types.id", ondelete="SET NULL"), nullable=True
+    )
+    recipient_tg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    recipient_username: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    message_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
+    code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    regen_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), default=GiftStatus.ACTIVE.value, nullable=False, index=True
+    )
+    redeemed_by_tg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_bot_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    package: Mapped[Package | None] = relationship(lazy="selectin")
+    config_type: Mapped[ConfigType | None] = relationship(lazy="selectin")
+
+
+class BackupRecord(Base):
+    __tablename__ = "backup_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    period_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    panel_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    panel_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+
+
+class SupportTicket(Base):
+    __tablename__ = "support_tickets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_tg_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("customers.telegram_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default=TicketStatus.OPEN.value, nullable=False, index=True
+    )
+    subject: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    last_message_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    forum_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    topic_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    general_queue_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    last_customer_msg_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    last_admin_reply_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    messages: Mapped[list["SupportMessage"]] = relationship(
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class SupportMessage(Base):
+    __tablename__ = "support_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("support_tickets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    sender_role: Mapped[str] = mapped_column(String(16), nullable=False)
+    sender_tg_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    media_type: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    media_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    ticket: Mapped[SupportTicket] = relationship(back_populates="messages")

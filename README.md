@@ -43,8 +43,10 @@ This project is a standalone management, storefront, and automation client built
 - **Fair-Use Unlimited Plans:** Mark fixed plans as Unlimited with a nominal traffic guardrail and configurable reset window (e.g., 14 days). Exhausting before the threshold triggers a suspicious-usage alert; exhausting after the threshold resets **only traffic** (never touching expiry) either automatically or after 1-click admin approval.
 - Dedicated test configuration system supporting per-type inbound subsets, configurable traffic/duration/IP limits, and either shared global or independent per-type periodic/lifetime cooldowns.
 
-### 3. Forced Channel Join, Campaigns & Package-Scoped Discounts
-- **Forced Channel/Group Membership:** Admin-toggleable forced-join gate across one or more Telegram channels/groups. Before adding any chat, the bot automatically checks via Telegram API that it is already an admin/member and prompts the admin to add it first if not.
+### 3. Forced Channel Join, Gifts & Vouchers, Campaigns & Package-Scoped Discounts
+- **Forced Channel/Group Membership:** Admin-toggleable forced-join gate across one or more Telegram channels/groups, with selectable enforcement scope (`Entire Bot` or `Free Trial Only`). Before adding any chat, the bot automatically checks via Telegram API that it is already an admin/member and prompts the admin to add it first if not.
+- **Gift & Voucher System (Direct & Timed Codes):** Customers can gift wallet credit or fixed VPN packages either **directly by Telegram ID/`@username`** (with recipient profile preview, confirmation, custom greeting message, and automatic pending delivery on `/start` if unregistered) or via a **32-character secure timed gift code** (configurable TTL, default 48h). Unused expired codes stay in *My Purchased Gifts* for free one-tap **Code Regeneration** (strictly locked once redeemed). Admin can toggle the entire system or each delivery method independently.
+- **Subscription Link & UUID Reset (Revoke & Regenerate):** Customers can revoke a leaked subscription link and rotate both `UUID` and `subId` on the target `3x-ui` panel in one tap (with 2-step confirmation and configurable admin cooldown) while preserving exact remaining traffic and expiry.
 - **Unified Anti-Abuse Reward Campaigns:** Issue percentage, fixed Toman, or package-scoped free-purchase codes through 6 acquisition models:
   1. **Bot Referrals** — inviting new users to the Telegram bot.
   2. **Channel Join** — joining specified channel(s) (verified live, 1 claim per user).
@@ -71,6 +73,10 @@ This project is a standalone management, storefront, and automation client built
 - Automatically dispatches a multi-sheet RTL Excel financial report 2 days before server renewal dates containing successful transactions, gross revenue, fixed costs, dynamic tunnel bandwidth costs, and net profit.
 - On-demand monthly sales Excel downloads and 12-period settlement archives.
 
+### 7. Automated Backup/Restore & Telegram Topics CRM Forum
+- **Scheduled & On-Demand Backups + Safe Restore:** Backs up the **Bot SQLite DB** (`sqlite3.backup`), all active **3x-ui Panels** (`GET /panel/api/server/getDb`), or **Both** to any configured Telegram Channel, Group, or Forum Topic (`/setbackups`) with Jalali & Gregorian dated captions. Enforces **period-based retention** (e.g., keeping the last 4 monthly backups and auto-deleting older messages from the channel/group). Includes one-click on-demand backup and validated **Restore** (`PRAGMA integrity_check` + automatic pre-restore safety snapshot for Bot DB; `POST /panel/api/server/importdb` for 3x-ui panels).
+- **Telegram Topics Hub & Support CRM Forum:** Bind payment receipts (`/setreceipts`), tutorials (`/settutorials`), app files (`/setappfiles`), backups (`/setbackups`), and a dedicated **Support CRM Forum** (`/setsupportforum`) to forum topics or standalone groups. Customer tickets (`#T-XXXX`) auto-create a dedicated per-customer topic with an auto-updating **Pinned Live Profile Card** (account info, wallet balance, transactions, all active & historical configs), post an **Unanswered Ticket Alert** in `General` (auto-deleted as soon as an admin replies from either the topic or `General`), and maintain a **Pinned Master Users Directory** in `General` that hides inactive config tags after 3 days of inactivity while preserving full detail inside each customer's topic.
+
 ---
 
 ## Project Structure
@@ -81,6 +87,7 @@ xui-bot/
 │   ├── main.py
 │   ├── config.py
 │   ├── db/
+│   │   ├── extra_repository.py
 │   │   ├── models.py
 │   │   ├── session.py
 │   │   ├── repository.py
@@ -96,25 +103,31 @@ xui-bot/
 │   │   └── adapters/
 │   ├── services/
 │   │   ├── anti_spam.py
+│   │   ├── backup.py
 │   │   ├── billing.py
 │   │   ├── campaigns.py
 │   │   ├── discounts.py
 │   │   ├── enforcer.py
 │   │   ├── excel.py
 │   │   ├── finance.py
+│   │   ├── gifts.py
 │   │   ├── store.py
+│   │   ├── support_crm.py
 │   │   ├── users.py
 │   │   └── wallet.py
 │   ├── handlers/
 │   │   ├── admin.py
+│   │   ├── admin_backup.py
 │   │   ├── admin_discounts.py
 │   │   ├── admin_panels.py
 │   │   ├── admin_store.py
 │   │   ├── billing.py
 │   │   ├── create_user.py
+│   │   ├── gifts.py
 │   │   ├── middlewares.py
 │   │   ├── start.py
 │   │   ├── store.py
+│   │   ├── support.py
 │   │   ├── users.py
 │   │   └── wallet.py
 │   └── ui/

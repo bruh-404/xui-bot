@@ -238,6 +238,33 @@ class CustomerRepository:
         rows = [(str(name), int(amt)) for _, name, amt in res.all()]
         return sum(amt for _, amt in rows), rows
 
+    async def get_by_support_topic(self, topic_id: int) -> Customer | None:
+        stmt = select(Customer).where(Customer.support_topic_id == topic_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def set_support_topic(
+        self, telegram_id: int, topic_id: int | None, pin_msg_id: int | None = None
+    ) -> None:
+        values: dict = {"support_topic_id": topic_id}
+        if pin_msg_id is not None:
+            values["support_pin_msg_id"] = pin_msg_id
+        await self.session.execute(
+            update(Customer).where(Customer.telegram_id == telegram_id).values(**values)
+        )
+
+    async def set_support_pin_msg(self, telegram_id: int, pin_msg_id: int | None) -> None:
+        await self.session.execute(
+            update(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .values(support_pin_msg_id=pin_msg_id)
+        )
+
+    async def list_all_customers(self) -> list[Customer]:
+        stmt = select(Customer).order_by(Customer.joined_at.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
 
 class PanelServerRepository:
     def __init__(self, session: AsyncSession):

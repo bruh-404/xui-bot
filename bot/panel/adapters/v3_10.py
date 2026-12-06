@@ -120,3 +120,23 @@ class V3_10Adapter(BasePanelAdapter):
             sub_title=str(obj.get("subTitle", "")),
             web_base_path=str(obj.get("webBasePath", "")),
         )
+
+    async def download_db_backup(self) -> bytes:
+        try:
+            return await self.client.download_bytes("/panel/api/server/getDb")
+        except PanelApiError as e:
+            if e.status_code == 404:
+                return await self.client.download_bytes("/server/getDb")
+            raise
+
+    async def import_db_backup(self, db_bytes: bytes) -> bool:
+        try:
+            resp = await self.client.upload_file(
+                "/panel/api/server/importdb", "db", "x-ui.db", db_bytes
+            )
+            return bool(resp.get("success", True))
+        except PanelApiError as e:
+            if e.status_code == 404:
+                resp = await self.client.upload_file("/server/importdb", "db", "x-ui.db", db_bytes)
+                return bool(resp.get("success", True))
+            raise

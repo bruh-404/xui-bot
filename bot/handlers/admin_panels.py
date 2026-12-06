@@ -33,6 +33,8 @@ class AdminPanelsSG(StatesGroup):
 
     cat_add_name = State()
     cat_rename = State()
+    set_gift_ttl = State()
+    set_lreset_cd = State()
 
 
 def _back_kb(back_cb: str = "nav:admin_panel") -> InlineKeyboardMarkup:
@@ -550,6 +552,10 @@ _FEATURE_TOGGLES = [
     ("fair_use_auto_reset_enabled", "♾ ریست خودکار حجم نامحدود (بدون تأیید)"),
     ("expiry_reminders_enabled", "🔔 یادآور اتمام زمان (۳ و ۱ روز مانده)"),
     ("traffic_alerts_enabled", "📊 هشدار کمبود حجم (۱۰٪ / ۱ گیگ / اتمام)"),
+    ("link_reset_enabled", "🔐 ریست لینک اشتراک / تغییر UUID توسط کاربر"),
+    ("gifts_enabled", "🎁 سیستم کادو و کارت هدیه"),
+    ("gift_direct_enabled", "👤 کادو مستقیم با آیدی/یوزرنیم"),
+    ("gift_code_enabled", "🎟 کادو با کد هدیه زمان‌دار"),
 ]
 
 
@@ -571,6 +577,18 @@ async def cb_feature_toggles(query: CallbackQuery, state: FSMContext, db_manager
                 )
             ]
         )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=f"⏳ اعتبار کد هدیه: {s.gift_code_ttl_hours} ساعت",
+                callback_data="adm:set_gift_ttl",
+            ),
+            InlineKeyboardButton(
+                text=f"⏱ کول‌داون ریست لینک: {s.link_reset_cooldown_minutes} دقیقه",
+                callback_data="adm:set_lreset_cd",
+            ),
+        ]
+    )
     rows.append(
         [
             InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data="adm:store_settings"),
@@ -627,3 +645,65 @@ async def cb_fair_use_reset_reject(query: CallbackQuery, store_service: StoreSer
     await query.answer(msg[:180], show_alert=True)
     if ok and query.message:
         await safe_edit_message(query, text=f"{query.message.text or ''}\n\n{msg}")
+
+
+@router.callback_query(F.data == "adm:set_gift_ttl")
+async def cb_set_gift_ttl(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminPanelsSG.set_gift_ttl)
+    await safe_edit_message(
+        query,
+        text="⏳ مدت اعتبار کد هدیه به <b>ساعت</b> را وارد کنید (مثلاً <code>48</code> یا <code>24</code>):",
+        reply_markup=_back_kb("adm:feature_toggles"),
+    )
+    await query.answer()
+
+
+@router.message(AdminPanelsSG.set_gift_ttl)
+async def msg_set_gift_ttl(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit() or not (1 <= int(raw) <= 8760):
+        await message.answer("⚠️ عدد صحیح بین ۱ تا ۸۷۶۰ ساعت وارد کنید.")
+        return
+    await state.clear()
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(gift_code_ttl_hours=int(raw))
+    await message.answer(
+        f"✅ مدت اعتبار کد هدیه روی <b>{int(raw)} ساعت</b> ذخیره شد.",
+        reply_markup=_back_kb("adm:feature_toggles"),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "adm:set_lreset_cd")
+async def cb_set_lreset_cd(query: CallbackQuery, state: FSMContext):
+    await state.set_state(AdminPanelsSG.set_lreset_cd)
+    await safe_edit_message(
+        query,
+        text="⏱ فاصله زمانی مجاز بین دو ریست لینک (به <b>دقیقه</b>) را وارد کنید (<code>0</code> = بدون محدودیت):",
+        reply_markup=_back_kb("adm:feature_toggles"),
+    )
+    await query.answer()
+
+
+@router.message(AdminPanelsSG.set_lreset_cd)
+async def msg_set_lreset_cd(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit() or not (0 <= int(raw) <= 43200):
+        await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید.")
+        return
+    await state.clear()
+    async with db_manager.session() as session:
+        await BotSettingsRepository(session).update(link_reset_cooldown_minutes=int(raw))
+    await message.answer(
+        f"✅ کول‌داون ریست لینک روی <b>{int(raw)} دقیقه</b> ذخیره شد.",
+        reply_markup=_back_kb("adm:feature_toggles"),
+        parse_mode="HTML",
+    )

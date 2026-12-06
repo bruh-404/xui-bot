@@ -47,6 +47,8 @@ async def cmd_start_menu(
     db_manager: DatabaseManager,
     discount_service: DiscountService,
     campaign_service: CampaignService | None = None,
+    gift_service=None,
+    support_crm_service=None,
     is_super_admin: bool = False,
     is_admin: bool = False,
 ):
@@ -91,6 +93,11 @@ async def cmd_start_menu(
 
     kb = customer_menu_keyboard(is_super_admin=is_admin or is_super_admin, lang=lang)
     await message.answer(text=full_text, reply_markup=kb, parse_mode="HTML")
+
+    if gift_service is not None:
+        await gift_service.deliver_pending_gifts_for_customer(tg_user.id, tg_user.username)
+    if support_crm_service is not None and is_new:
+        await support_crm_service.sync_master_directory()
 
 
 @router.callback_query(F.data == "fjoin:check")

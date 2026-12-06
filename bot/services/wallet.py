@@ -125,10 +125,12 @@ class WalletService:
         db_manager: DatabaseManager,
         bot: "Bot | None" = None,
         campaign_service=None,
+        support_crm_service=None,
     ):
         self.db_manager = db_manager
         self.bot = bot
         self.campaign_service = campaign_service
+        self.support_crm_service = support_crm_service
 
     async def get_card_info(self) -> tuple[str | None, str | None, int | None]:
         async with self.db_manager.session() as session:
@@ -203,6 +205,7 @@ class WalletService:
                 order_label=order_label,
             )
             channel_id = settings.receipt_channel_id
+            thread_id = settings.receipt_thread_id
             cust_name = cust.full_name
             cust_username = f"@{cust.username}" if cust.username else "بدون یوزرنیم"
             cust_curr = settings.active_currency or "IRT"
@@ -239,6 +242,7 @@ class WalletService:
 
         if self.bot and channel_id:
             kb = receipt_review_keyboard(receipt.id, customer_tg_id=customer_tg_id)
+            t_kwargs = {"message_thread_id": thread_id} if thread_id else {}
             if receipt_type == "photo" and receipt_file_id:
                 sent_body = caption[:1024]
                 sent = await self.bot.send_photo(
@@ -247,6 +251,7 @@ class WalletService:
                     caption=sent_body,
                     reply_markup=kb,
                     parse_mode="HTML",
+                    **t_kwargs,
                 )
             else:
                 sent_body = caption
@@ -255,6 +260,7 @@ class WalletService:
                     text=sent_body,
                     reply_markup=kb,
                     parse_mode="HTML",
+                    **t_kwargs,
                 )
 
             async with self.db_manager.session() as session:
@@ -364,6 +370,9 @@ class WalletService:
                 )
             except Exception as e:
                 logger.warning("Campaign trigger_referral_first_topup failed: %s", e)
+
+        if self.support_crm_service:
+            await self.support_crm_service.on_customer_activity(receipt.customer_tg_id)
 
         return True, new_balance, receipt
 

@@ -237,6 +237,133 @@ TRANSLATIONS_FA_EXTRA: dict[str, str] = {
     "ERR_TEST_LIMIT": "⚠️ شما قبلاً اکانت تست خود را دریافت کرده‌اید و هنوز زمان دریافت مجدد فرا نرسیده است.",
     "ERR_NO_TEST_INBOUNDS": "⚠️ اینباندی برای تست این نوع کانفیگ تنظیم نشده است.",
     "ERR_NO_VALID_TEST_INBOUNDS": "⚠️ اینباندهای تست روی پنل یافت نشدند.",
+    "SESSION_EXPIRED": "⚠️ نشست قبلی منقضی شده است؛ لطفاً دوباره شروع کنید.",
+    "BTN_RESET_LINK": "🔐 ریست لینک / UUID",
+    "BTN_CONFIRM_LINK_RESET": "✅ بله، لینک قبلی باطل و لینک جدید صادر شود",
+    "LINK_RESET_CONFIRM_WARN": (
+        "🔐 <b>ریست لینک اشتراک و تغییر UUID</b>\n\n"
+        "⚠️ با تأیید این عملیات:\n"
+        "• لینک سابسکریپشن و تمام کانفیگ‌های قبلی این سرویس <b>فوراً باطل</b> می‌شوند.\n"
+        "• یک لینک و UUID کاملاً جدید صادر می‌شود.\n"
+        "• <b>حجم باقی‌مانده و تاریخ انقضا بدون هیچ تغییری حفظ می‌شوند.</b>\n\n"
+        "آیا ادامه می‌دهید؟"
+    ),
+    "LINK_RESET_DISABLED": "⚠️ قابلیت ریست لینک اشتراک در حال حاضر غیرفعال است.",
+    "LINK_RESET_NOT_ELIGIBLE": "⚠️ این سرویس (تست یا غیرفعال) مجاز به ریست لینک نیست.",
+    "LINK_RESET_COOLDOWN": "⏳ اخیراً لینک خود را ریست کرده‌اید. لطفاً {minutes} دقیقه دیگر دوباره تلاش کنید.",
+    "LINK_RESET_SUCCESS": (
+        "🔐 <b>لینک اشتراک و UUID سرویس <code>{name}</code> با موفقیت تغییر یافت!</b>\n\n"
+        "لینک قبلی باطل شد. لینک جدید شما:\n<code>{sub_url}</code>"
+    ),
+    "BTN_GIFT_HUB": "🎁 کادو و کارت هدیه",
+    "BTN_GIFT_BUY": "🎁 خرید کادو برای دیگران",
+    "BTN_GIFT_REDEEM": "🎟 وارد کردن کد هدیه",
+    "BTN_GIFT_MINE": "📋 کادوهای خریداری‌شده من",
+    "BTN_GIFT_TYPE_WALLET": "👛 شارژ کیف پول هدیه",
+    "BTN_GIFT_TYPE_PACKAGE": "📦 هدیه یک بسته سرویس",
+    "BTN_GIFT_MODE_DIRECT": "👤 ارسال مستقیم به آیدی / یوزرنیم تلگرام",
+    "BTN_GIFT_MODE_CODE": "🎟 صدور کد هدیه زمان‌دار ({ttl} ساعت)",
+    "BTN_GIFT_SKIP_MSG": "⏭ ادامه بدون متن پیام",
+    "BTN_GIFT_CONFIRM_REC": "✅ تایید گیرنده",
+    "BTN_GIFT_CHANGE_REC": "✏️ تغییر گیرنده",
+    "BTN_GIFT_PAY_NOW": "💳 پرداخت از کیف پول و صدور کادو",
+    "BTN_GIFT_REGEN_CODE": "🔄 تولید مجدد کد (رایگان)",
+    "GIFT_FEATURE_DISABLED": "⚠️ سیستم کادو و کارت هدیه در حال حاضر غیرفعال است.",
+    "GIFT_DIRECT_DISABLED": "⚠️ ارسال مستقیم کادو در حال حاضر غیرفعال است.",
+    "GIFT_CODE_DISABLED": "⚠️ صدور/استفاده از کد هدیه در حال حاضر غیرفعال است.",
+    "GIFT_SELF_NOT_ALLOWED": "⚠️ نمی‌توانید به حساب خودتان کادو مستقیم ارسال کنید.",
+    "GIFT_MENU_TITLE": (
+        "🎁 <b>بخش کادو و کارت هدیه</b>\n\n"
+        "می‌توانید برای دوستانتان شارژ کیف پول یا بسته VPN هدیه بفرستید (مستقیم به آیدی یا با کد زمان‌دار {ttl} ساعته) یا کد هدیه دریافتی را ثبت کنید:"
+    ),
+    "GIFT_CHOOSE_TYPE": "🎁 <b>نوع کادو را انتخاب کنید:</b>",
+    "GIFT_PROMPT_WALLET_AMT": "💵 مبلغ شارژ کیف پول هدیه را از گزینه‌ها انتخاب یا عدد دلخواه را ارسال کنید:",
+    "GIFT_CHOOSE_CT": "🔹 نوع کانفیگ بستهٔ هدیه را انتخاب کنید:",
+    "GIFT_CHOOSE_PKG": "📦 بستهٔ مورد نظر جهت هدیه را انتخاب کنید:",
+    "GIFT_CHOOSE_DELIVERY_MODE": (
+        "📮 <b>روش تحویل کادو را انتخاب کنید:</b>\n\n"
+        "• <b>ارسال مستقیم:</b> آیدی یا یوزرنیم گیرنده را می‌دهید و پس از تایید برایش اعمال می‌شود.\n"
+        "• <b>کد هدیه زمان‌دار:</b> یک کد امن و طولانی با اعتبار <b>{ttl} ساعت</b> صادر می‌شود (اگر تا آن زمان استفاده نشد، بدون پرداخت مجدد می‌توانید کد تازه تولید کنید)."
+    ),
+    "GIFT_PROMPT_RECIPIENT": "👤 آیدی عددی تلگرام یا <code>@username</code> گیرنده را ارسال کنید:",
+    "GIFT_RECIPIENT_INVALID": "⚠️ شناسه یا یوزرنیم واردشده معتبر نیست. دوباره ارسال کنید:",
+    "GIFT_REC_REGISTERED_YES": "🟢 عضو ربات (تحویل آنی)",
+    "GIFT_REC_REGISTERED_NO": "🟡 هنوز ربات را استارت نکرده (تحویل خودکار در اولین ورود)",
+    "GIFT_RECIPIENT_PREVIEW": (
+        "👤 <b>اطلاعات گیرندهٔ کادو:</b>\n\n"
+        "• نام: <b>{name}</b>\n"
+        "• یوزرنیم: <code>{username}</code>\n"
+        "• آیدی عددی: <code>{tg_id}</code>\n"
+        "• وضعیت: {reg_status}\n\n"
+        "آیا این کاربر را تایید می‌کنید؟"
+    ),
+    "GIFT_PROMPT_MESSAGE": "💌 در صورت تمایل یک <b>پیام تبریک یا توضیح دلخواه</b> برای گیرنده بنویسید (یا دکمه رد شدن را بزنید):",
+    "GIFT_FINAL_CONFIRM": (
+        "🎁 <b>تایید نهایی خرید کادو</b>\n\n"
+        "• نوع هدیه: <b>{item}</b>\n"
+        "• مبلغ پرداختی: <b>{amount}</b>\n"
+        "• روش تحویل / گیرنده: <b>{target}</b>\n"
+        "• پیام همراه: <i>{msg}</i>"
+    ),
+    "GIFT_CODE_ISSUED": (
+        "🎉 <b>کد هدیه شما با موفقیت صادر شد!</b>\n\n"
+        "🔑 کد هدیه (برای کپی لمس کنید):\n<code>{code}</code>\n\n"
+        "⏳ مهلت استفاده: <b>{ttl} ساعت</b> (تا {expires_at})\n"
+        "<i>💡 اگر گیرنده تا پایان مهلت از کد استفاده نکرد، از بخش «📋 کادوهای خریداری‌شده من» بدون پرداخت مجدد کد جدید تولید کنید.</i>"
+    ),
+    "GIFT_DIRECT_SENT_OK": "🎉 کادو (#{gift_id}) با موفقیت به گیرنده تحویل داده شد و پیام تبریک برای او ارسال گردید!",
+    "GIFT_DIRECT_PENDING_OK": "✅ کادو (#{gift_id}) ثبت شد و به‌محض اینکه گیرنده ربات را استارت کند به‌طور خودکار تحویل داده می‌شود!",
+    "GIFT_PROMPT_REDEEM_CODE": "🎟 لطفاً <b>کد هدیه</b> دریافتی خود را ارسال کنید:",
+    "GIFT_CODE_INVALID": "❌ کد هدیه واردشده معتبر نیست.",
+    "GIFT_ALREADY_REDEEMED": "⚠️ این کد هدیه قبلاً استفاده شده است.",
+    "GIFT_CODE_EXPIRED_ASK_SENDER": (
+        "⌛ <b>مهلت استفاده از این کد هدیه به پایان رسیده است!</b>\n\n"
+        "لطفاً به ارسال‌کننده اطلاع دهید تا وارد بخش <b>«🎁 کادو و کارت هدیه ← 📋 کادوهای خریداری‌شده من»</b> شود و <b>بدون نیاز به پرداخت مجدد</b>، دکمه <b>«🔄 تولید مجدد کد»</b> را بزند و کد تازه را برایتان بفرستد."
+    ),
+    "GIFT_REDEEM_WALLET_OK": "🎉 کد هدیه با موفقیت اعمال شد! مبلغ <b>{amount} تومان</b> به کیف پول شما اضافه گردید.",
+    "GIFT_REDEEM_PKG_OK": "🎉 کد هدیه با موفقیت فعال شد!\n📦 بسته: <b>{pkg_name}</b>\n🔗 لینک اشتراک:\n<code>{sub_url}</code>",
+    "GIFT_CUSTOM_MSG_LINE": "\n💌 <b>پیام هدیه‌دهنده:</b>\n<i>{msg}</i>",
+    "GIFT_RECEIVED_WALLET": (
+        "🎁 <b>شما یک هدیه دریافت کردید!</b>\n\n"
+        "👤 از طرف: <b>{sender}</b>\n"
+        "💰 مبلغ شارژ کیف پول: <b>{amount}</b>\n"
+        "👛 موجودی جدید کیف پول شما: <b>{balance}</b>{msg_block}"
+    ),
+    "GIFT_RECEIVED_PACKAGE": (
+        "🎁 <b>شما یک بسته هدیه دریافت کردید!</b>\n\n"
+        "👤 از طرف: <b>{sender}</b>\n"
+        "📦 بسته: <b>{pkg_name}</b>\n"
+        "🔗 لینک اشتراک:\n<code>{sub_url}</code>{msg_block}"
+    ),
+    "GIFT_CLAIMED_SENDER_NOTIFY": "🎉 کادوی شماره <b>#{gift_id}</b> شما با موفقیت توسط <b>{recipient}</b> دریافت و فعال شد!",
+    "GIFT_NOT_FOUND": "⚠️ این کادو یافت نشد.",
+    "GIFT_REGEN_NOT_ALLOWED": "⚠️ امکان تولید مجدد کد برای این کادو وجود ندارد.",
+    "GIFT_REGEN_LOCKED_REDEEMED": "🔒 این کادو قبلاً توسط گیرنده استفاده شده است و امکان تولید مجدد کد ندارد.",
+    "GIFT_MINE_EMPTY": "📭 شما هنوز هیچ کادویی خریداری نکرده‌اید.",
+    "GIFT_MINE_LIST": "📋 <b>کادوهای خریداری‌شده من:</b>\nروی هر مورد بزنید تا جزئیات یا دکمه تولید مجدد کد را ببینید:",
+    "GIFT_ST_REDEEMED": "✅ استفاده‌شده",
+    "GIFT_ST_PENDING": "⏳ در انتظار ورود گیرنده به ربات",
+    "GIFT_ST_EXPIRED": "⌛ منقضی (قابل تولید مجدد رایگان)",
+    "GIFT_ST_ACTIVE": "🟢 فعال (در انتظار استفاده)",
+    "GIFT_DETAIL_CARD": (
+        "🎁 <b>جزئیات کادو #{gift_id}</b>\n\n"
+        "💰 ارزش: <b>{amount}</b>\n"
+        "📊 وضعیت: <b>{status}</b>{code_block}"
+    ),
+    "GIFT_REGEN_SUCCESS": (
+        "🔄 <b>کد جدید با موفقیت (رایگان) تولید شد و کد قبلی باطل گردید!</b>\n\n"
+        "🔑 کد جدید:\n<code>{code}</code>\n"
+        "⏳ معتبر تا: <b>{expires_at}</b>"
+    ),
+    "BTN_TICKET_NEW": "📝 ارسال پیام / ثبت تیکت پشتیبانی",
+    "BTN_TICKET_LIST": "📋 تیکت‌های من",
+    "BTN_TICKET_REPLY": "💬 پاسخ به تیکت",
+    "TICKET_PROMPT_MESSAGE": "📝 پیام، سؤال یا فایل/اسکرین‌شات خود را برای پشتیبانی ارسال کنید:",
+    "TICKET_PROMPT_REPLY": "💬 پاسخ خود را برای تیکت <b>#T-{ticket_id}</b> ارسال کنید:",
+    "TICKET_SUBMITTED_OK": "✅ پیام شما با شماره پیگیری <b>#T-{ticket_id}</b> برای پشتیبانی ثبت شد. پاسخ ادمین همینجا ارسال خواهد شد.",
+    "TICKET_LIST_EMPTY": "📭 شما هنوز هیچ تیکتی ثبت نکرده‌اید.",
+    "TICKET_LIST_HEADER": "📋 <b>تیکت‌های پشتیبانی شما:</b>\n",
+    "TICKET_ADMIN_REPLY_HEADER": "👨‍💼 <b>پاسخ پشتیبانی (تیکت #T-{ticket_id}):</b>",
 }
 
 TRANSLATIONS_EN: dict[str, str] = {
@@ -650,6 +777,133 @@ TRANSLATIONS_EN: dict[str, str] = {
         "📅 Period Started: <b>{started_at}</b>"
     ),
     "RESET_BILLING_CHOOSE_SECTION": "⚠️ <b>Close & Archive Billing Period</b>\nChoose which period to close and reset:",
+    "SESSION_EXPIRED": "⚠️ Your session expired. Please start again.",
+    "BTN_RESET_LINK": "🔐 Reset Link / UUID",
+    "BTN_CONFIRM_LINK_RESET": "✅ Yes, revoke old link & issue new one",
+    "LINK_RESET_CONFIRM_WARN": (
+        "🔐 <b>Revoke Subscription Link & Rotate UUID</b>\n\n"
+        "⚠️ Confirming this action will:\n"
+        "• <b>Immediately invalidate</b> the old subscription link and configs.\n"
+        "• Issue a brand-new UUID and subscription link.\n"
+        "• <b>Preserve your remaining traffic and expiry date unchanged.</b>\n\n"
+        "Proceed?"
+    ),
+    "LINK_RESET_DISABLED": "⚠️ Subscription link reset is currently disabled.",
+    "LINK_RESET_NOT_ELIGIBLE": "⚠️ This service is not eligible for link reset.",
+    "LINK_RESET_COOLDOWN": "⏳ You recently reset this link. Please try again in {minutes} minute(s).",
+    "LINK_RESET_SUCCESS": (
+        "🔐 <b>Link & UUID rotated for <code>{name}</code>!</b>\n\n"
+        "Your old link has been revoked. New subscription URL:\n<code>{sub_url}</code>"
+    ),
+    "BTN_GIFT_HUB": "🎁 Gifts & Vouchers",
+    "BTN_GIFT_BUY": "🎁 Buy a Gift",
+    "BTN_GIFT_REDEEM": "🎟 Redeem Gift Code",
+    "BTN_GIFT_MINE": "📋 My Purchased Gifts",
+    "BTN_GIFT_TYPE_WALLET": "👛 Wallet Balance Gift",
+    "BTN_GIFT_TYPE_PACKAGE": "📦 VPN Package Gift",
+    "BTN_GIFT_MODE_DIRECT": "👤 Send Directly by Telegram ID / Username",
+    "BTN_GIFT_MODE_CODE": "🎟 Generate Timed Gift Code ({ttl}h)",
+    "BTN_GIFT_SKIP_MSG": "⏭ Continue Without Message",
+    "BTN_GIFT_CONFIRM_REC": "✅ Confirm Recipient",
+    "BTN_GIFT_CHANGE_REC": "✏️ Change Recipient",
+    "BTN_GIFT_PAY_NOW": "💳 Pay from Wallet & Issue Gift",
+    "BTN_GIFT_REGEN_CODE": "🔄 Regenerate Code (Free)",
+    "GIFT_FEATURE_DISABLED": "⚠️ Gift & voucher system is currently disabled.",
+    "GIFT_DIRECT_DISABLED": "⚠️ Direct gift delivery is currently disabled.",
+    "GIFT_CODE_DISABLED": "⚠️ Gift codes are currently disabled.",
+    "GIFT_SELF_NOT_ALLOWED": "⚠️ You cannot send a direct gift to yourself.",
+    "GIFT_MENU_TITLE": (
+        "🎁 <b>Gifts & Vouchers</b>\n\n"
+        "Send wallet credit or VPN packages to friends (directly by Telegram ID or via a timed {ttl}h code), or redeem a gift code:"
+    ),
+    "GIFT_CHOOSE_TYPE": "🎁 <b>Choose gift type:</b>",
+    "GIFT_PROMPT_WALLET_AMT": "💵 Choose or type the wallet credit amount to gift:",
+    "GIFT_CHOOSE_CT": "🔹 Choose the Config Type for the gifted package:",
+    "GIFT_CHOOSE_PKG": "📦 Choose the package to gift:",
+    "GIFT_CHOOSE_DELIVERY_MODE": (
+        "📮 <b>Choose delivery method:</b>\n\n"
+        "• <b>Direct Send:</b> Enter recipient ID/@username, verify profile, and deliver directly.\n"
+        "• <b>Timed Gift Code:</b> Generates a long secure code valid for <b>{ttl}h</b> (if unused after expiry, you can regenerate a fresh code for free)."
+    ),
+    "GIFT_PROMPT_RECIPIENT": "👤 Send the recipient's Telegram numeric ID or <code>@username</code>:",
+    "GIFT_RECIPIENT_INVALID": "⚠️ Invalid Telegram ID or username. Please try again:",
+    "GIFT_REC_REGISTERED_YES": "🟢 Bot user (instant delivery)",
+    "GIFT_REC_REGISTERED_NO": "🟡 Not started bot yet (auto-delivered on first /start)",
+    "GIFT_RECIPIENT_PREVIEW": (
+        "👤 <b>Recipient Details:</b>\n\n"
+        "• Name: <b>{name}</b>\n"
+        "• Username: <code>{username}</code>\n"
+        "• Telegram ID: <code>{tg_id}</code>\n"
+        "• Status: {reg_status}\n\n"
+        "Confirm this recipient?"
+    ),
+    "GIFT_PROMPT_MESSAGE": "💌 Optionally type a <b>personal gift message</b> for the recipient (or skip):",
+    "GIFT_FINAL_CONFIRM": (
+        "🎁 <b>Confirm Gift Purchase</b>\n\n"
+        "• Item: <b>{item}</b>\n"
+        "• Total: <b>{amount}</b>\n"
+        "• Delivery: <b>{target}</b>\n"
+        "• Message: <i>{msg}</i>"
+    ),
+    "GIFT_CODE_ISSUED": (
+        "🎉 <b>Your gift code is ready!</b>\n\n"
+        "🔑 Gift Code (tap to copy):\n<code>{code}</code>\n\n"
+        "⏳ Valid for: <b>{ttl} hours</b> (until {expires_at})\n"
+        "<i>💡 If unused after expiry, regenerate a new code for free from «My Purchased Gifts».</i>"
+    ),
+    "GIFT_DIRECT_SENT_OK": "🎉 Gift (#{gift_id}) has been delivered and the recipient was notified!",
+    "GIFT_DIRECT_PENDING_OK": "✅ Gift (#{gift_id}) saved! It will be delivered automatically when the recipient starts the bot.",
+    "GIFT_PROMPT_REDEEM_CODE": "🎟 Please enter your <b>Gift Code</b>:",
+    "GIFT_CODE_INVALID": "❌ Invalid gift code.",
+    "GIFT_ALREADY_REDEEMED": "⚠️ This gift code has already been redeemed.",
+    "GIFT_CODE_EXPIRED_ASK_SENDER": (
+        "⌛ <b>This gift code has expired!</b>\n\n"
+        "Please ask the sender to open <b>«Gifts & Vouchers → My Purchased Gifts»</b> and tap <b>«Regenerate Code»</b> (no extra payment required) to send you a fresh code."
+    ),
+    "GIFT_REDEEM_WALLET_OK": "🎉 Gift code redeemed! <b>{amount} Toman</b> added to your wallet.",
+    "GIFT_REDEEM_PKG_OK": "🎉 Gift package activated!\n📦 Plan: <b>{pkg_name}</b>\n🔗 Sub URL:\n<code>{sub_url}</code>",
+    "GIFT_CUSTOM_MSG_LINE": "\n💌 <b>Sender Message:</b>\n<i>{msg}</i>",
+    "GIFT_RECEIVED_WALLET": (
+        "🎁 <b>You received a gift!</b>\n\n"
+        "👤 From: <b>{sender}</b>\n"
+        "💰 Wallet Credit: <b>{amount}</b>\n"
+        "👛 New Balance: <b>{balance}</b>{msg_block}"
+    ),
+    "GIFT_RECEIVED_PACKAGE": (
+        "🎁 <b>You received a gifted VPN package!</b>\n\n"
+        "👤 From: <b>{sender}</b>\n"
+        "📦 Plan: <b>{pkg_name}</b>\n"
+        "🔗 Sub URL:\n<code>{sub_url}</code>{msg_block}"
+    ),
+    "GIFT_CLAIMED_SENDER_NOTIFY": "🎉 Your gift <b>#{gift_id}</b> was redeemed by <b>{recipient}</b>!",
+    "GIFT_NOT_FOUND": "⚠️ Gift not found.",
+    "GIFT_REGEN_NOT_ALLOWED": "⚠️ Code regeneration is not available for this gift.",
+    "GIFT_REGEN_LOCKED_REDEEMED": "🔒 This gift was already redeemed and cannot be regenerated.",
+    "GIFT_MINE_EMPTY": "📭 You have not purchased any gifts yet.",
+    "GIFT_MINE_LIST": "📋 <b>My Purchased Gifts:</b>\nSelect a gift to inspect or regenerate its code:",
+    "GIFT_ST_REDEEMED": "✅ Redeemed",
+    "GIFT_ST_PENDING": "⏳ Waiting for recipient to start bot",
+    "GIFT_ST_EXPIRED": "⌛ Expired (free regeneration available)",
+    "GIFT_ST_ACTIVE": "🟢 Active (unused)",
+    "GIFT_DETAIL_CARD": (
+        "🎁 <b>Gift #{gift_id}</b>\n\n"
+        "💰 Value: <b>{amount}</b>\n"
+        "📊 Status: <b>{status}</b>{code_block}"
+    ),
+    "GIFT_REGEN_SUCCESS": (
+        "🔄 <b>Fresh gift code generated for free! Previous code is now invalid.</b>\n\n"
+        "🔑 New Code:\n<code>{code}</code>\n"
+        "⏳ Valid until: <b>{expires_at}</b>"
+    ),
+    "BTN_TICKET_NEW": "📝 Open Support Ticket",
+    "BTN_TICKET_LIST": "📋 My Tickets",
+    "BTN_TICKET_REPLY": "💬 Reply to Ticket",
+    "TICKET_PROMPT_MESSAGE": "📝 Send your support message, question, or screenshot:",
+    "TICKET_PROMPT_REPLY": "💬 Send your reply for ticket <b>#T-{ticket_id}</b>:",
+    "TICKET_SUBMITTED_OK": "✅ Your ticket <b>#T-{ticket_id}</b> has been sent to support. You will receive the admin's reply right here.",
+    "TICKET_LIST_EMPTY": "📭 You have no support tickets yet.",
+    "TICKET_LIST_HEADER": "📋 <b>Your Support Tickets:</b>\n",
+    "TICKET_ADMIN_REPLY_HEADER": "👨‍💼 <b>Support Reply (Ticket #T-{ticket_id}):</b>",
 }
 
 TRANSLATIONS_DE: dict[str, str] = {
@@ -1063,4 +1317,131 @@ TRANSLATIONS_DE: dict[str, str] = {
         "📅 Periodenbeginn: <b>{started_at}</b>"
     ),
     "RESET_BILLING_CHOOSE_SECTION": "⚠️ <b>Abrechnungsperiode schließen & archivieren</b>\nBereich wählen:",
+    "SESSION_EXPIRED": "⚠️ Ihre Sitzung ist abgelaufen. Bitte starten Sie erneut.",
+    "BTN_RESET_LINK": "🔐 Link / UUID zurücksetzen",
+    "BTN_CONFIRM_LINK_RESET": "✅ Ja, alten Link widerrufen & neu erstellen",
+    "LINK_RESET_CONFIRM_WARN": (
+        "🔐 <b>Abo-Link widerrufen & UUID erneuern</b>\n\n"
+        "⚠️ Mit dieser Aktion wird:\n"
+        "• Der alte Abo-Link inkl. Konfigurationen <b>sofort ungültig</b>.\n"
+        "• Eine neue UUID und ein neuer Abo-Link erstellt.\n"
+        "• <b>Restvolumen und Ablaufdatum bleiben unverändert.</b>\n\n"
+        "Fortfahren?"
+    ),
+    "LINK_RESET_DISABLED": "⚠️ Das Zurücksetzen von Links ist derzeit deaktiviert.",
+    "LINK_RESET_NOT_ELIGIBLE": "⚠️ Dieser Dienst unterstützt kein Link-Reset.",
+    "LINK_RESET_COOLDOWN": "⏳ Sie haben den Link kürzlich zurückgesetzt. Bitte warten Sie {minutes} Minute(n).",
+    "LINK_RESET_SUCCESS": (
+        "🔐 <b>Link & UUID für <code>{name}</code> erfolgreich erneuert!</b>\n\n"
+        "Der alte Link wurde gesperrt. Neuer Abo-Link:\n<code>{sub_url}</code>"
+    ),
+    "BTN_GIFT_HUB": "🎁 Geschenke & Gutscheine",
+    "BTN_GIFT_BUY": "🎁 Geschenk kaufen",
+    "BTN_GIFT_REDEEM": "🎟 Geschenkcode einlösen",
+    "BTN_GIFT_MINE": "📋 Meine gekauften Geschenke",
+    "BTN_GIFT_TYPE_WALLET": "👛 Guthaben-Geschenk",
+    "BTN_GIFT_TYPE_PACKAGE": "📦 VPN-Paket verschenken",
+    "BTN_GIFT_MODE_DIRECT": "👤 Direkt per Telegram-ID / Benutzername senden",
+    "BTN_GIFT_MODE_CODE": "🎟 Zeitlich begrenzten Code erzeugen ({ttl} Std.)",
+    "BTN_GIFT_SKIP_MSG": "⏭ Ohne Nachricht fortfahren",
+    "BTN_GIFT_CONFIRM_REC": "✅ Empfänger bestätigen",
+    "BTN_GIFT_CHANGE_REC": "✏️ Empfänger ändern",
+    "BTN_GIFT_PAY_NOW": "💳 Mit Guthaben zahlen & senden",
+    "BTN_GIFT_REGEN_CODE": "🔄 Code kostenlos neu erzeugen",
+    "GIFT_FEATURE_DISABLED": "⚠️ Das Geschenksystem ist derzeit deaktiviert.",
+    "GIFT_DIRECT_DISABLED": "⚠️ Direktversand von Geschenken ist derzeit deaktiviert.",
+    "GIFT_CODE_DISABLED": "⚠️ Geschenkcodes sind derzeit deaktiviert.",
+    "GIFT_SELF_NOT_ALLOWED": "⚠️ Sie können kein direktes Geschenk an sich selbst senden.",
+    "GIFT_MENU_TITLE": (
+        "🎁 <b>Geschenke & Gutscheine</b>\n\n"
+        "Verschenken Sie Guthaben oder VPN-Pakete direkt per Telegram-ID oder als {ttl}-Stunden-Code, oder lösen Sie einen Code ein:"
+    ),
+    "GIFT_CHOOSE_TYPE": "🎁 <b>Geschenkart wählen:</b>",
+    "GIFT_PROMPT_WALLET_AMT": "💵 Wählen oder senden Sie den gewünschten Geschenkbetrag:",
+    "GIFT_CHOOSE_CT": "🔹 Wählen Sie den Config-Typ des Geschenkpakets:",
+    "GIFT_CHOOSE_PKG": "📦 Wählen Sie das Paket zum Verschenken:",
+    "GIFT_CHOOSE_DELIVERY_MODE": (
+        "📮 <b>Versandart wählen:</b>\n\n"
+        "• <b>Direktversand:</b> ID/@Benutzername eingeben, Profil prüfen und direkt zustellen.\n"
+        "• <b>Zeitcode:</b> Langer Sicherheitscode gültig für <b>{ttl} Std.</b> (bei Nichteinlösung kostenlos neu erzeugbar)."
+    ),
+    "GIFT_PROMPT_RECIPIENT": "👤 Senden Sie die Telegram-ID oder den <code>@Benutzernamen</code> des Empfängers:",
+    "GIFT_RECIPIENT_INVALID": "⚠️ Ungültige Telegram-ID oder Benutzername. Bitte erneut senden:",
+    "GIFT_REC_REGISTERED_YES": "🟢 Im Bot registriert (sofortige Zustellung)",
+    "GIFT_REC_REGISTERED_NO": "🟡 Noch nicht im Bot aktiv (automatische Zustellung bei /start)",
+    "GIFT_RECIPIENT_PREVIEW": (
+        "👤 <b>Empfängerprofil:</b>\n\n"
+        "• Name: <b>{name}</b>\n"
+        "• Benutzername: <code>{username}</code>\n"
+        "• Telegram-ID: <code>{tg_id}</code>\n"
+        "• Status: {reg_status}\n\n"
+        "Empfänger bestätigen?"
+    ),
+    "GIFT_PROMPT_MESSAGE": "💌 Schreiben Sie optional eine <b>persönliche Nachricht</b> für den Empfänger (oder überspringen):",
+    "GIFT_FINAL_CONFIRM": (
+        "🎁 <b>Geschenkkauf bestätigen</b>\n\n"
+        "• Geschenk: <b>{item}</b>\n"
+        "• Betrag: <b>{amount}</b>\n"
+        "• Zustellung: <b>{target}</b>\n"
+        "• Nachricht: <i>{msg}</i>"
+    ),
+    "GIFT_CODE_ISSUED": (
+        "🎉 <b>Ihr Geschenkcode wurde erstellt!</b>\n\n"
+        "🔑 Code (zum Kopieren tippen):\n<code>{code}</code>\n\n"
+        "⏳ Gültig für: <b>{ttl} Stunden</b> (bis {expires_at})\n"
+        "<i>💡 Falls ungenutzt abgelaufen, können Sie unter «Meine gekauften Geschenke» kostenlos einen neuen Code erzeugen.</i>"
+    ),
+    "GIFT_DIRECT_SENT_OK": "🎉 Geschenk (#{gift_id}) wurde erfolgreich zugestellt!",
+    "GIFT_DIRECT_PENDING_OK": "✅ Geschenk (#{gift_id}) gespeichert und wird beim ersten /start des Empfängers zugestellt.",
+    "GIFT_PROMPT_REDEEM_CODE": "🎟 Bitte geben Sie Ihren <b>Geschenkcode</b> ein:",
+    "GIFT_CODE_INVALID": "❌ Ungültiger Geschenkcode.",
+    "GIFT_ALREADY_REDEEMED": "⚠️ Dieser Geschenkcode wurde bereits eingelöst.",
+    "GIFT_CODE_EXPIRED_ASK_SENDER": (
+        "⌛ <b>Dieser Geschenkcode ist abgelaufen!</b>\n\n"
+        "Bitte bitten Sie den Absender, unter <b>«Geschenke → Meine gekauften Geschenke»</b> kostenlos auf <b>«Code neu erzeugen»</b> zu tippen (keine erneute Zahlung nötig)."
+    ),
+    "GIFT_REDEEM_WALLET_OK": "🎉 Geschenkcode eingelöst! <b>{amount} Toman</b> wurden gutgeschrieben.",
+    "GIFT_REDEEM_PKG_OK": "🎉 Geschenkpaket aktiviert!\n📦 Paket: <b>{pkg_name}</b>\n🔗 Abo-Link:\n<code>{sub_url}</code>",
+    "GIFT_CUSTOM_MSG_LINE": "\n💌 <b>Nachricht des Absenders:</b>\n<i>{msg}</i>",
+    "GIFT_RECEIVED_WALLET": (
+        "🎁 <b>Sie haben ein Geschenk erhalten!</b>\n\n"
+        "👤 Von: <b>{sender}</b>\n"
+        "💰 Guthaben: <b>{amount}</b>\n"
+        "👛 Neues Guthaben: <b>{balance}</b>{msg_block}"
+    ),
+    "GIFT_RECEIVED_PACKAGE": (
+        "🎁 <b>Sie haben ein VPN-Paket geschenkt bekommen!</b>\n\n"
+        "👤 Von: <b>{sender}</b>\n"
+        "📦 Paket: <b>{pkg_name}</b>\n"
+        "🔗 Abo-Link:\n<code>{sub_url}</code>{msg_block}"
+    ),
+    "GIFT_CLAIMED_SENDER_NOTIFY": "🎉 Ihr Geschenk <b>#{gift_id}</b> wurde von <b>{recipient}</b> eingelöst!",
+    "GIFT_NOT_FOUND": "⚠️ Geschenk nicht gefunden.",
+    "GIFT_REGEN_NOT_ALLOWED": "⚠️ Code-Erneuerung ist für dieses Geschenk nicht möglich.",
+    "GIFT_REGEN_LOCKED_REDEEMED": "🔒 Dieses Geschenk wurde bereits eingelöst und kann nicht neu erzeugt werden.",
+    "GIFT_MINE_EMPTY": "📭 Sie haben noch keine Geschenke gekauft.",
+    "GIFT_MINE_LIST": "📋 <b>Meine gekauften Geschenke:</b>\nWählen Sie einen Eintrag für Details oder Code-Erneuerung:",
+    "GIFT_ST_REDEEMED": "✅ Eingelöst",
+    "GIFT_ST_PENDING": "⏳ Wartet auf Bot-Start des Empfängers",
+    "GIFT_ST_EXPIRED": "⌛ Abgelaufen (kostenlos neu erzeugbar)",
+    "GIFT_ST_ACTIVE": "🟢 Aktiv (ungenutzt)",
+    "GIFT_DETAIL_CARD": (
+        "🎁 <b>Geschenk #{gift_id}</b>\n\n"
+        "💰 Wert: <b>{amount}</b>\n"
+        "📊 Status: <b>{status}</b>{code_block}"
+    ),
+    "GIFT_REGEN_SUCCESS": (
+        "🔄 <b>Neuer Code kostenlos erzeugt! Der alte Code ist ungültig.</b>\n\n"
+        "🔑 Neuer Code:\n<code>{code}</code>\n"
+        "⏳ Gültig bis: <b>{expires_at}</b>"
+    ),
+    "BTN_TICKET_NEW": "📝 Support-Ticket öffnen",
+    "BTN_TICKET_LIST": "📋 Meine Tickets",
+    "BTN_TICKET_REPLY": "💬 Auf Ticket antworten",
+    "TICKET_PROMPT_MESSAGE": "📝 Senden Sie Ihre Nachricht, Frage oder einen Screenshot an den Support:",
+    "TICKET_PROMPT_REPLY": "💬 Senden Sie Ihre Antwort zu Ticket <b>#T-{ticket_id}</b>:",
+    "TICKET_SUBMITTED_OK": "✅ Ihr Ticket <b>#T-{ticket_id}</b> wurde an den Support übermittelt. Die Antwort erscheint direkt hier.",
+    "TICKET_LIST_EMPTY": "📭 Sie haben noch keine Support-Tickets.",
+    "TICKET_LIST_HEADER": "📋 <b>Ihre Support-Tickets:</b>\n",
+    "TICKET_ADMIN_REPLY_HEADER": "👨‍💼 <b>Support-Antwort (Ticket #T-{ticket_id}):</b>",
 }

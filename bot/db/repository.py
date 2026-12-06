@@ -336,6 +336,25 @@ class UserRepository:
         res = await self.session.execute(stmt)
         return res.rowcount > 0
 
+    async def update_link_identity(
+        self,
+        user_id: int,
+        new_sub_id: str,
+        new_client_uuid: str,
+        reset_at: datetime,
+    ) -> bool:
+        await self.session.execute(
+            update(BotUser)
+            .where(BotUser.id == user_id)
+            .values(sub_id=new_sub_id, last_link_reset_at=reset_at)
+        )
+        await self.session.execute(
+            update(UserClient)
+            .where(UserClient.bot_user_id == user_id)
+            .values(client_uuid=new_client_uuid)
+        )
+        return True
+
     async def update_tracking_fields(
         self,
         user_id: int,

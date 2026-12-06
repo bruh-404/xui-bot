@@ -113,7 +113,12 @@ class AuthMiddleware(BaseMiddleware):
                 and not is_admin
                 and getattr(event, "sender_chat", None) is not None
                 and event.sender_chat.id == event.chat.id
-                and settings.receipt_channel_id == event.chat.id
+                and event.chat.id
+                in (
+                    settings.receipt_channel_id,
+                    settings.support_forum_chat_id,
+                    settings.backup_chat_id,
+                )
             ):
                 is_admin = True
                 data["is_admin"] = True
@@ -144,7 +149,16 @@ class AuthMiddleware(BaseMiddleware):
 
                 if settings.force_join_enabled:
                     bypass_fjoin = False
-                    if isinstance(event, CallbackQuery) and event.data:
+                    fjoin_scope = (getattr(settings, "force_join_scope", None) or "all").lower()
+                    if fjoin_scope == "test_only":
+                        is_test_cb = (
+                            isinstance(event, CallbackQuery)
+                            and event.data is not None
+                            and (event.data == "cust:test" or event.data.startswith("claim_test:"))
+                        )
+                        if not is_test_cb:
+                            bypass_fjoin = True
+                    elif isinstance(event, CallbackQuery) and event.data:
                         if event.data in ("fjoin:check", "cust:lang") or event.data.startswith(
                             "set_lang:"
                         ):
@@ -196,7 +210,16 @@ class AuthMiddleware(BaseMiddleware):
                 is_admin_action = event.data.startswith(ADMIN_ONLY_PREFIXES)
             elif isinstance(event, Message) and event.text:
                 cmd = event.text.strip().split()[0].lower().split("@")[0]
-                if cmd in ("/admin", "/broadcast", "/setreceiptgroup"):
+                if cmd in (
+                    "/admin",
+                    "/broadcast",
+                    "/setreceiptgroup",
+                    "/setreceipts",
+                    "/setbackups",
+                    "/settutorials",
+                    "/setappfiles",
+                    "/setsupportforum",
+                ):
                     is_admin_action = True
 
             if is_admin_action and not is_admin:

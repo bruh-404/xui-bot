@@ -13,25 +13,31 @@ from bot.config import Settings, get_settings
 from bot.db.session import DatabaseManager
 from bot.handlers import (
     admin,
+    admin_backup,
     admin_discounts,
     admin_panels,
     admin_store,
     billing,
     create_user,
+    gifts,
     start,
     store,
+    support,
     users,
     wallet,
 )
 from bot.handlers.middlewares import AuthMiddleware
 from bot.panel.client import PanelClient
 from bot.panel.manager import PanelManager
+from bot.services.backup import BackupService
 from bot.services.billing import BillingService
 from bot.services.campaigns import CampaignService
 from bot.services.discounts import DiscountService
 from bot.services.enforcer import EnforcerService
 from bot.services.finance import FinanceService
+from bot.services.gifts import GiftService
 from bot.services.store import StoreService
+from bot.services.support_crm import SupportCRMService
 from bot.services.users import UserService
 from bot.services.wallet import WalletService
 
@@ -143,8 +149,12 @@ async def main() -> None:
     campaign_service = CampaignService(
         db_manager=db_manager, discount_service=discount_service, bot=bot
     )
+    support_crm_service = SupportCRMService(db_manager=db_manager, bot=bot)
     wallet_service = WalletService(
-        db_manager=db_manager, bot=bot, campaign_service=campaign_service
+        db_manager=db_manager,
+        bot=bot,
+        campaign_service=campaign_service,
+        support_crm_service=support_crm_service,
     )
     store_service = StoreService(
         db_manager=db_manager,
@@ -152,6 +162,13 @@ async def main() -> None:
         discount_service=discount_service,
         super_admin_id=settings.super_admin_id,
         campaign_service=campaign_service,
+        bot=bot,
+    )
+    gift_service = GiftService(db_manager=db_manager, store_service=store_service, bot=bot)
+    backup_service = BackupService(
+        db_manager=db_manager,
+        panel_client=panel_client,
+        panel_manager=panel_manager,
         bot=bot,
     )
     finance_service = FinanceService(
@@ -178,6 +195,13 @@ async def main() -> None:
         id="finance_server_renewals",
         replace_existing=True,
     )
+    enforcer.scheduler.add_job(
+        backup_service.run_scheduled_if_due,
+        "interval",
+        minutes=15,
+        id="scheduled_backups_check",
+        replace_existing=True,
+    )
     enforcer.start()
 
     dp["settings"] = settings
@@ -190,6 +214,9 @@ async def main() -> None:
     dp["campaign_service"] = campaign_service
     dp["wallet_service"] = wallet_service
     dp["store_service"] = store_service
+    dp["gift_service"] = gift_service
+    dp["backup_service"] = backup_service
+    dp["support_crm_service"] = support_crm_service
     dp["finance_service"] = finance_service
     dp["super_admin_id"] = settings.super_admin_id
 
@@ -198,8 +225,10 @@ async def main() -> None:
     dp.callback_query.middleware(auth_middleware)
 
     dp.include_router(start.router)
+    dp.include_router(gifts.router)
     dp.include_router(wallet.router)
     dp.include_router(store.router)
+    dp.include_router(admin_backup.router)
     dp.include_router(admin_panels.router)
     dp.include_router(admin_discounts.router)
     dp.include_router(admin_store.router)
@@ -207,6 +236,7 @@ async def main() -> None:
     dp.include_router(users.router)
     dp.include_router(billing.router)
     dp.include_router(admin.router)
+    dp.include_router(support.router)
 
     try:
         await bot.set_my_commands(

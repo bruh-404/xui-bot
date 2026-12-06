@@ -576,13 +576,18 @@ def customer_menu_keyboard(is_super_admin: bool = False, lang: str = "fa") -> In
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def wallet_menu_keyboard(lang: str = "fa", currency: str = "IRT") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=tr(lang, "BTN_WALLET_TOPUP"), callback_data="wallet:topup")],
-            [InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")],
-        ]
-    )
+def wallet_menu_keyboard(
+    lang: str = "fa", currency: str = "IRT", gifts_enabled: bool = True
+) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text=tr(lang, "BTN_WALLET_TOPUP"), callback_data="wallet:topup")],
+    ]
+    if gifts_enabled:
+        rows.append(
+            [InlineKeyboardButton(text=tr(lang, "BTN_GIFT_HUB"), callback_data="gift:menu")]
+        )
+    rows.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def wallet_amounts_keyboard(
@@ -870,6 +875,7 @@ def my_package_details_keyboard(
     can_extra_traffic: bool = False,
     auto_renew_feature_enabled: bool = False,
     auto_renew_on: bool = False,
+    can_reset_link: bool = False,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = [
         [
@@ -886,6 +892,12 @@ def my_package_details_keyboard(
             )
         ],
     ]
+    if can_reset_link:
+        rows[1].append(
+            InlineKeyboardButton(
+                text=tr(lang, "BTN_RESET_LINK"), callback_data=f"mypkg:reset_link:{bot_user_id}"
+            )
+        )
     if can_extra_traffic:
         rows.append(
             [

@@ -711,6 +711,11 @@ class StoreService:
                 settings.auto_renew_enabled and not u.is_test and not u.no_expiry
             )
             card["show_region_enabled"] = bool(settings.show_region_enabled)
+            card["can_reset_link"] = bool(
+                settings.link_reset_enabled
+                and not u.is_test
+                and u.status == UserStatus.ACTIVE.value
+            )
         return card
 
     @staticmethod
@@ -1347,3 +1352,139 @@ class StoreService:
             except Exception:
                 pass
         return True, f"❌ درخواست ریست حجم سرویس {user_name} رد شد."
+
+    async def reset_customer_subscription_link(
+        self, customer_tg_id: int, bot_user_id: int, lang: str = "fa"
+    ) -> tuple[BotUser, list[str], str]:
+        async with self.db_manager.session() as session:
+            settings = await BotSettingsRepository(session).get()
+            cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+            use_lang = (cust.language if cust else lang) or "fa"
+            if not settings.link_reset_enabled:
+                raise StoreError("link_reset_disabled", tr(use_lang, "LINK_RESET_DISABLED"))
+            user = await UserRepository(session).get_by_id(bot_user_id)
+            if (
+                not user
+                or user.customer_tg_id != customer_tg_id
+                or user.status == UserStatus.DELETED.value
+            ):
+                raise StoreError("service_not_found", tr(use_lang, "SERVICE_NOT_FOUND"))
+            if user.is_test or user.status != UserStatus.ACTIVE.value:
+                raise StoreError("link_reset_not_eligible", tr(use_lang, "LINK_RESET_NOT_ELIGIBLE"))
+            cd_mins = max(0, int(settings.link_reset_cooldown_minutes or 0))
+            if cd_mins > 0 and user.last_link_reset_at is not None:
+                last_dt = (
+                    user.last_link_reset_at.replace(tzinfo=timezone.utc)
+                    if user.last_link_reset_at.tzinfo is None
+                    else user.last_link_reset_at
+                )
+                elapsed_sec = (utc_now() - last_dt).total_seconds()
+                if elapsed_sec < cd_mins * 60:
+                    rem_min = max(1, int(((cd_mins * 60) - elapsed_sec + 59) // 60))
+                    raise StoreError(
+                        "link_reset_cooldown",
+                        tr(use_lang, "LINK_RESET_COOLDOWN", minutes=rem_min),
+                    )
+
+        return await self.user_service.revoke_and_regenerate_link(
+            user_id=bot_user_id,
+            actor_id=customer_tg_id,
+            is_super_admin=False,
+            customer_tg_id=customer_tg_id,
+        )
+
+    async def provision_gifted_package(
+        self,
+        recipient_tg_id: int,
+        package_id: int,
+        lang: str = "fa",
+    ) -> tuple[BotUser, list[str], str, str]:
+        async with self.db_manager.session() as session:
+            pkg = await PackageRepository(session).get_by_id(package_id)
+            if not pkg or not pkg.is_active:
+                raise StoreError("package_not_found", tr(lang, "ERR_PACKAGE_NOT_FOUND"))
+            ct = await ConfigTypeRepository(session).get_by_id(pkg.config_type_id)
+            if not ct or not ct.is_active:
+                raise StoreError("config_type_not_found", tr(lang, "ERR_CONFIG_TYPE_INACTIVE"))
+            cust = await CustomerRepository(session).get_by_id(recipient_tg_id)
+            if not cust:
+                raise StoreError("customer_not_found", tr(lang, "ERR_START_FIRST"))
+
+            ct_id = ct.id
+            ct_slug = ct.slug
+            ct_panel_id = ct.panel_id
+            pkg_name = pkg.name
+            vol_gb = float(pkg.volume_gb)
+            dur_days = int(pkg.duration_days)
+            limit_ip = int(pkg.limit_ip)
+            limit_hwid = int(pkg.limit_hwid)
+            is_fair_use = bool(pkg.is_fair_use_unlimited)
+            fair_use_days = int(pkg.fair_use_reset_days or 14)
+            inbound_ids = self._parse_inbound_override(pkg.inbound_ids_override) or [
+                i.inbound_id for i in ct.inbounds
+            ]
+
+        if not inbound_ids:
+            raise StoreError("no_inbounds", tr(lang, "ERR_NO_INBOUNDS"))
+
+        adapter = await self.user_service.get_adapter(ct_panel_id)
+        all_inbounds = await adapter.list_inbounds()
+        inbound_dict = {ib.id: ib for ib in all_inbounds}
+        valid_ids = [i for i in inbound_ids if i in inbound_dict]
+        if not valid_ids:
+            raise StoreError("no_valid_inbounds", tr(lang, "ERR_NO_VALID_INBOUNDS"))
+
+        total_bytes = gb_to_bytes(vol_gb) if vol_gb > 0 else 0
+        no_expiry = dur_days <= 0
+        now = utc_now()
+        expiry_at = now + timedelta(days=36500) if no_expiry else now + timedelta(days=dur_days)
+        expiry_ms = 0 if no_expiry else int(expiry_at.timestamp() * 1000)
+        unique_name = f"g{str(recipient_tg_id)[-6:]}_{secrets.token_hex(3)}"
+
+        (
+            _,
+            sub_id,
+            client_instances,
+            config_links,
+            sub_url,
+        ) = await self.user_service.provision_clients_on_panel(
+            adapter=adapter,
+            name=unique_name,
+            inbound_dict=inbound_dict,
+            valid_inbound_ids=valid_ids,
+            total_bytes=total_bytes,
+            expiry_time_ms=expiry_ms,
+            limit_ip=limit_ip,
+            limit_hwid=limit_hwid,
+            tg_id=recipient_tg_id,
+            panel_id=ct_panel_id,
+        )
+        created_emails = [inst["email"] for inst in client_instances]
+        try:
+            async with self.db_manager.session() as session:
+                bot_user = await UserRepository(session).create_user(
+                    name=unique_name,
+                    section=ct_slug,
+                    config_type_id=ct_id,
+                    panel_id=ct_panel_id,
+                    package_id=package_id,
+                    customer_tg_id=recipient_tg_id,
+                    owner_admin_id=self.super_admin_id,
+                    is_test=False,
+                    sub_id=sub_id,
+                    total_bytes=total_bytes,
+                    limit_ip=limit_ip,
+                    limit_hwid=limit_hwid,
+                    duration_days=0 if no_expiry else dur_days,
+                    expiry_at=expiry_at,
+                    no_expiry=no_expiry,
+                    is_fair_use_unlimited=is_fair_use,
+                    fair_use_reset_days=fair_use_days,
+                    fair_use_cycle_started_at=now if is_fair_use else None,
+                    client_instances=client_instances,
+                )
+        except Exception:
+            await self.user_service.rollback_created_emails(adapter, created_emails)
+            raise
+
+        return bot_user, config_links, sub_url, pkg_name
