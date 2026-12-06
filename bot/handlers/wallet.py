@@ -329,6 +329,35 @@ async def _fulfill_direct_order_after_approval(
     eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
 
     try:
+        if receipt.order_mode == "extra_traffic" and receipt.order_bot_user_id:
+            info = await store_service.purchase_extra_traffic(
+                customer_tg_id=receipt.customer_tg_id,
+                bot_user_id=receipt.order_bot_user_id,
+                extra_gb=float(receipt.order_volume_gb or 1.0),
+                lang=cust_lang,
+            )
+            if bot:
+                cost_disp = format_currency_amount(
+                    info["cost_toman"], active_curr, eur_rate, usd_rate, lang=cust_lang
+                )
+                bal_disp = format_currency_amount(
+                    info["new_balance"], active_curr, eur_rate, usd_rate, lang=cust_lang
+                )
+                msg = tr(
+                    cust_lang,
+                    "EXTRA_TRAFFIC_SUCCESS",
+                    name=info["user_name"],
+                    gb=info["extra_gb"],
+                    cost=cost_disp,
+                    balance=bal_disp,
+                )
+                await bot.send_message(
+                    chat_id=receipt.customer_tg_id,
+                    text=msg,
+                    reply_markup=customer_menu_keyboard(False, lang=cust_lang),
+                    parse_mode="HTML",
+                )
+            return
         if receipt.order_mode == "renew" and receipt.order_bot_user_id:
             _, info = await store_service.renew_service(
                 customer_tg_id=receipt.customer_tg_id,

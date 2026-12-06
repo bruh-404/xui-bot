@@ -156,8 +156,58 @@ class BotSettings(Base):
     eur_rate_toman: Mapped[int] = mapped_column(BigInteger, default=70000, nullable=False)
     usd_rate_toman: Mapped[int] = mapped_column(BigInteger, default=65000, nullable=False)
 
+    show_region_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    extra_traffic_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    auto_renew_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    fair_use_auto_reset_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    expiry_reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    traffic_alerts_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class PanelServer(Base):
+    __tablename__ = "panel_servers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    base_url: Mapped[str] = mapped_column(String(256), nullable=False)
+    username: Mapped[str] = mapped_column(String(128), nullable=False)
+    password: Mapped[str] = mapped_column(String(256), nullable=False)
+    two_factor_code: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    api_token: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    verify_ssl: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    timeout: Mapped[float] = mapped_column(Float, default=15.0, nullable=False)
+    region_code: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    region_flag: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    region_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    custom_sub_url: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class StoreCategory(Base):
+    __tablename__ = "store_categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    config_types: Mapped[list["ConfigType"]] = relationship(
+        back_populates="category",
+        lazy="selectin",
     )
 
 
@@ -198,6 +248,12 @@ class ConfigType(Base):
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    panel_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("panel_servers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    category_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("store_categories.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
@@ -207,6 +263,8 @@ class ConfigType(Base):
     custom_gb_min: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     custom_gb_max: Mapped[float] = mapped_column(Float, default=500.0, nullable=False)
     custom_gb_limit_ip: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    allow_extra_traffic: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    extra_traffic_price_per_gb: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
     cost_per_gb: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
@@ -236,6 +294,10 @@ class ConfigType(Base):
         back_populates="config_type",
         cascade="all, delete-orphan",
         lazy="selectin",
+    )
+    panel: Mapped[PanelServer | None] = relationship(lazy="selectin")
+    category: Mapped[StoreCategory | None] = relationship(
+        back_populates="config_types", lazy="selectin"
     )
 
 
@@ -281,6 +343,10 @@ class Package(Base):
     price_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     inbound_ids_override: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    allow_extra_traffic: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    extra_traffic_price_per_gb: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    is_fair_use_unlimited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    fair_use_reset_days: Mapped[int] = mapped_column(Integer, default=14, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -305,6 +371,9 @@ class BotUser(Base):
     section: Mapped[str] = mapped_column(String(64), default="tunnel", nullable=False, index=True)
     config_type_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("config_types.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    panel_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("panel_servers.id", ondelete="SET NULL"), nullable=True, index=True
     )
     package_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("packages.id", ondelete="SET NULL"), nullable=True
@@ -332,10 +401,22 @@ class BotUser(Base):
     expired_or_depleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    no_expiry: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    auto_renew_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    auto_renew_reserved_toman: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    is_fair_use_unlimited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    fair_use_reset_days: Mapped[int] = mapped_column(Integer, default=14, nullable=False)
+    fair_use_cycle_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    fair_use_pending_approval: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notified_3d: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notified_2d: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     low_time_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notified_1h: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notified_low_10pct: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     low_vol_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notified_depleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     reset_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -350,6 +431,8 @@ class BotUser(Base):
         back_populates="subscriptions", lazy="selectin"
     )
     config_type: Mapped[ConfigType | None] = relationship(lazy="selectin")
+    package: Mapped[Package | None] = relationship(lazy="selectin")
+    panel: Mapped[PanelServer | None] = relationship(lazy="selectin")
     clients: Mapped[list["UserClient"]] = relationship(
         back_populates="bot_user",
         cascade="all, delete-orphan",

@@ -12,7 +12,7 @@ from bot.db.models import (
     WalletTxType,
     utc_now,
 )
-from bot.db.repository import BillingRepository, UserRepository
+from bot.db.repository import AuditLogRepository, BillingRepository, UserRepository
 from bot.db.session import DatabaseManager
 from bot.db.store_repository import (
     BotSettingsRepository,
@@ -24,7 +24,7 @@ from bot.db.store_repository import (
 )
 from bot.services.discounts import DiscountService
 from bot.services.users import UserService
-from bot.ui.formatters import gb_to_bytes
+from bot.ui.formatters import format_currency_amount, format_date_localized, gb_to_bytes
 from bot.ui.i18n import tr
 
 logger = logging.getLogger(__name__)
@@ -46,13 +46,51 @@ class StoreService:
         discount_service: DiscountService,
         super_admin_id: int,
         campaign_service=None,
+        bot=None,
     ):
         self.db_manager = db_manager
         self.user_service = user_service
         self.discount_service = discount_service
         self.super_admin_id = super_admin_id
         self.campaign_service = campaign_service
+        self.bot = bot
         self._customer_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    @staticmethod
+    def _format_insufficient_balance_err(
+        *,
+        lang: str,
+        settings,
+        final_price: int,
+        wallet_balance: int,
+        reserved_total: int,
+        reserved_items: list[tuple[str, int]],
+    ) -> str:
+        avail = max(0, wallet_balance - reserved_total)
+        shortfall = max(0, final_price - avail)
+        if reserved_total > 0 and reserved_items:
+            curr = settings.active_currency or "IRT"
+            sf_disp = format_currency_amount(
+                shortfall, curr, settings.eur_rate_toman, settings.usd_rate_toman, lang=lang
+            )
+            res_disp = format_currency_amount(
+                reserved_total, curr, settings.eur_rate_toman, settings.usd_rate_toman, lang=lang
+            )
+            sep = "، " if lang == "fa" else ", "
+            svc_names = sep.join(name for name, _ in reserved_items)
+            return tr(
+                lang,
+                "ERR_INSUFFICIENT_WITH_RESERVED",
+                shortfall=sf_disp,
+                reserved=res_disp,
+                services=svc_names,
+            )
+        return tr(
+            lang,
+            "ERR_INSUFFICIENT_BALANCE",
+            final_price=final_price,
+            balance=avail,
+        )
 
     async def preview_checkout_price(
         self,
@@ -136,6 +174,11 @@ class StoreService:
                     applied_code = "FIRST_PURCHASE"
                     auto_selected = True
 
+            reserved_total, reserved_items = await CustomerRepository(session).get_reserved_balance(
+                customer_tg_id
+            )
+            available_balance = max(0, cust.wallet_balance - reserved_total)
+
             return {
                 "gross_price": gross_price_toman,
                 "discount_amount": discount_amt,
@@ -146,7 +189,10 @@ class StoreService:
                 "eligible_codes": eligible_codes,
                 "first_purchase_amount": first_purchase_amt,
                 "wallet_balance": cust.wallet_balance,
-                "can_afford": cust.wallet_balance >= final_price,
+                "reserved_balance": reserved_total,
+                "reserved_items": reserved_items,
+                "available_balance": available_balance,
+                "can_afford": available_balance >= final_price,
             }
 
     async def purchase_package(
@@ -184,6 +230,7 @@ class StoreService:
                 config_type_id=ct.id,
                 config_type_slug=ct.slug,
                 config_type_name=ct.name,
+                panel_id=ct.panel_id,
                 package_id=pkg.id,
                 package_label=pkg.name,
                 inbound_ids=target_inbounds,
@@ -195,6 +242,8 @@ class StoreService:
                 discount_code=discount_code,
                 lang=use_lang,
                 skip_auto_discount=skip_auto_discount,
+                is_fair_use_unlimited=bool(pkg.is_fair_use_unlimited),
+                fair_use_reset_days=max(1, int(pkg.fair_use_reset_days)),
             )
 
     async def purchase_custom_gb(
@@ -234,6 +283,7 @@ class StoreService:
                 config_type_id=ct.id,
                 config_type_slug=ct.slug,
                 config_type_name=ct.name,
+                panel_id=ct.panel_id,
                 package_id=None,
                 package_label=f"Custom ({volume_gb:g} GB)"
                 if use_lang != "fa"
@@ -256,6 +306,7 @@ class StoreService:
         config_type_id: int,
         config_type_slug: str,
         config_type_name: str,
+        panel_id: int | None = None,
         package_id: int | None,
         package_label: str,
         inbound_ids: list[int],
@@ -267,13 +318,15 @@ class StoreService:
         discount_code: str | None,
         lang: str = "fa",
         skip_auto_discount: bool = False,
+        is_fair_use_unlimited: bool = False,
+        fair_use_reset_days: int = 14,
     ) -> tuple[BotUser, list[str], str, dict]:
 
         if not inbound_ids:
             raise StoreError("no_inbounds", tr(lang, "ERR_NO_INBOUNDS"))
 
         async with self._customer_locks[customer_tg_id]:
-            adapter = await self.user_service.get_adapter()
+            adapter = await self.user_service.get_adapter(panel_id)
             all_inbounds = await adapter.list_inbounds()
             inbound_dict = {ib.id: ib for ib in all_inbounds}
             valid_inbound_ids = [i for i in inbound_ids if i in inbound_dict]
@@ -321,20 +374,31 @@ class StoreService:
                     )
                     final_price = max(0, gross_price_toman - discount_amt)
 
-                if cust.wallet_balance < final_price:
+                reserved_total, reserved_items = await cust_repo.get_reserved_balance(
+                    customer_tg_id
+                )
+                available_balance = max(0, cust.wallet_balance - reserved_total)
+                if available_balance < final_price:
                     raise StoreError(
                         "insufficient_balance",
-                        tr(
-                            use_lang,
-                            "ERR_INSUFFICIENT_BALANCE",
+                        self._format_insufficient_balance_err(
+                            lang=use_lang,
+                            settings=settings,
                             final_price=final_price,
-                            balance=cust.wallet_balance,
+                            wallet_balance=cust.wallet_balance,
+                            reserved_total=reserved_total,
+                            reserved_items=reserved_items,
                         ),
                     )
 
             total_bytes = gb_to_bytes(volume_gb) if volume_gb > 0 else 0
-            expiry_at = utc_now() + timedelta(days=duration_days)
-            expiry_ms = int(expiry_at.timestamp() * 1000)
+            no_expiry = duration_days <= 0
+            expiry_at = (
+                utc_now() + timedelta(days=36500)
+                if no_expiry
+                else utc_now() + timedelta(days=duration_days)
+            )
+            expiry_ms = 0 if no_expiry else int(expiry_at.timestamp() * 1000)
             unique_name = f"u{customer_tg_id % 1000000}_{secrets.token_hex(3)}"
 
             (
@@ -353,6 +417,7 @@ class StoreService:
                 limit_ip=limit_ip,
                 limit_hwid=limit_hwid,
                 tg_id=customer_tg_id,
+                panel_id=panel_id,
             )
 
             was_first_purchase = False
@@ -365,8 +430,22 @@ class StoreService:
                     wal_repo = WalletRepository(session)
                     user_repo = UserRepository(session)
                     billing_repo = BillingRepository(session)
+                    settings_inner = await BotSettingsRepository(session).get()
 
                     cust = await cust_repo.get_by_id(customer_tg_id)
+                    res_tot, res_items = await cust_repo.get_reserved_balance(customer_tg_id)
+                    if not cust or (cust.wallet_balance - res_tot) < final_price:
+                        raise StoreError(
+                            "insufficient_balance",
+                            self._format_insufficient_balance_err(
+                                lang=use_lang,
+                                settings=settings_inner,
+                                final_price=final_price,
+                                wallet_balance=cust.wallet_balance if cust else 0,
+                                reserved_total=res_tot,
+                                reserved_items=res_items,
+                            ),
+                        )
                     debited, new_balance = await cust_repo.debit_wallet_if_sufficient(
                         customer_tg_id, final_price
                     )
@@ -403,6 +482,7 @@ class StoreService:
                         name=unique_name,
                         section=config_type_slug,
                         config_type_id=config_type_id,
+                        panel_id=panel_id,
                         package_id=package_id,
                         customer_tg_id=customer_tg_id,
                         owner_admin_id=self.super_admin_id,
@@ -411,8 +491,12 @@ class StoreService:
                         total_bytes=total_bytes,
                         limit_ip=limit_ip,
                         limit_hwid=limit_hwid,
-                        duration_days=duration_days,
+                        duration_days=max(0, duration_days),
                         expiry_at=expiry_at,
+                        no_expiry=no_expiry,
+                        is_fair_use_unlimited=is_fair_use_unlimited,
+                        fair_use_reset_days=fair_use_reset_days,
+                        fair_use_cycle_started_at=utc_now() if is_fair_use_unlimited else None,
                         client_instances=client_instances,
                     )
 
@@ -516,8 +600,9 @@ class StoreService:
                 test_limit_ip = ct.test_limit_ip
                 ct_slug = ct.slug
                 ct_id = ct.id
+                ct_panel_id = ct.panel_id
 
-            adapter = await self.user_service.get_adapter()
+            adapter = await self.user_service.get_adapter(ct_panel_id)
             all_inbounds = await adapter.list_inbounds()
             inbound_dict = {ib.id: ib for ib in all_inbounds}
             valid_inbound_ids = [i for i in target_inbound_ids if i in inbound_dict]
@@ -544,6 +629,7 @@ class StoreService:
                 expiry_time_ms=expiry_ms,
                 limit_ip=test_limit_ip,
                 tg_id=customer_tg_id,
+                panel_id=ct_panel_id,
             )
 
             created_emails = [inst["email"] for inst in client_instances]
@@ -555,6 +641,7 @@ class StoreService:
                         name=unique_name,
                         section=ct_slug,
                         config_type_id=ct_id,
+                        panel_id=ct_panel_id,
                         customer_tg_id=customer_tg_id,
                         owner_admin_id=self.super_admin_id,
                         is_test=True,
@@ -600,11 +687,35 @@ class StoreService:
         card["config_links"] = links
         card["sub_url"] = sub_url
         card["can_renew"] = self.is_service_renewable(card["user"])
+        async with self.db_manager.session() as session:
+            settings = await BotSettingsRepository(session).get()
+            u = card["user"]
+            can_extra = False
+            extra_price = 0
+            if settings.extra_traffic_enabled and not u.is_test:
+                pkg = u.package
+                ct = u.config_type
+                if pkg is not None and pkg.allow_extra_traffic:
+                    extra_price = pkg.extra_traffic_price_per_gb or (
+                        ct.extra_traffic_price_per_gb if ct else 0
+                    )
+                    can_extra = extra_price > 0
+                elif (
+                    ct is not None and ct.allow_extra_traffic and ct.extra_traffic_price_per_gb > 0
+                ):
+                    extra_price = ct.extra_traffic_price_per_gb
+                    can_extra = True
+            card["can_extra_traffic"] = can_extra
+            card["extra_traffic_price_per_gb"] = int(extra_price)
+            card["auto_renew_feature_enabled"] = bool(
+                settings.auto_renew_enabled and not u.is_test and not u.no_expiry
+            )
+            card["show_region_enabled"] = bool(settings.show_region_enabled)
         return card
 
     @staticmethod
     def is_service_renewable(bot_user: BotUser, now: datetime | None = None) -> bool:
-        if bot_user.is_test or bot_user.status == UserStatus.DELETED.value:
+        if bot_user.is_test or bot_user.no_expiry or bot_user.status == UserStatus.DELETED.value:
             return False
         cur = now or utc_now()
         exp = (
@@ -612,13 +723,14 @@ class StoreService:
             if bot_user.expiry_at.tzinfo is None
             else bot_user.expiry_at
         )
-        return (exp - cur) <= timedelta(hours=48)
+        return (exp - cur) <= timedelta(hours=72)
 
     async def get_renewal_quote(
         self,
         customer_tg_id: int,
         bot_user_id: int,
         lang: str = "fa",
+        ignore_window: bool = False,
     ) -> dict:
         async with self.db_manager.session() as session:
             cust = await CustomerRepository(session).get_by_id(customer_tg_id)
@@ -630,9 +742,9 @@ class StoreService:
                 or user.status == UserStatus.DELETED.value
             ):
                 raise StoreError("service_not_found", tr(use_lang, "SERVICE_NOT_FOUND"))
-            if user.is_test:
+            if user.is_test or user.no_expiry:
                 raise StoreError("test_no_renew", tr(use_lang, "RENEW_NOT_ELIGIBLE_TEST"))
-            if not self.is_service_renewable(user):
+            if not ignore_window and not self.is_service_renewable(user):
                 raise StoreError("renew_too_early", tr(use_lang, "RENEW_TOO_EARLY"))
 
             ct = (
@@ -737,19 +849,26 @@ class StoreService:
                 else:
                     final_price = gross_price
 
-                if cust.wallet_balance < final_price:
+                settings = await BotSettingsRepository(session).get()
+                res_tot, res_items = await CustomerRepository(session).get_reserved_balance(
+                    customer_tg_id, exclude_bot_user_id=bot_user_id
+                )
+                if (cust.wallet_balance - res_tot) < final_price:
                     raise StoreError(
                         "insufficient_balance",
-                        tr(
-                            use_lang,
-                            "ERR_INSUFFICIENT_BALANCE",
+                        self._format_insufficient_balance_err(
+                            lang=use_lang,
+                            settings=settings,
                             final_price=final_price,
-                            balance=cust.wallet_balance,
+                            wallet_balance=cust.wallet_balance,
+                            reserved_total=res_tot,
+                            reserved_items=res_items,
                         ),
                     )
                 grouped_clients = self.user_service._group_clients_by_email(user.clients)
+                user_panel_id = user.panel_id
 
-            adapter = await self.user_service.get_adapter()
+            adapter = await self.user_service.get_adapter(user_panel_id)
             new_expiry = utc_now() + timedelta(days=duration_days)
             expiry_ms = int(new_expiry.timestamp() * 1000)
 
@@ -771,8 +890,24 @@ class StoreService:
                 wal_repo = WalletRepository(session)
                 user_repo = UserRepository(session)
                 billing_repo = BillingRepository(session)
+                settings_in = await BotSettingsRepository(session).get()
 
                 cust = await cust_repo.get_by_id(customer_tg_id)
+                res_t2, res_i2 = await cust_repo.get_reserved_balance(
+                    customer_tg_id, exclude_bot_user_id=bot_user_id
+                )
+                if not cust or (cust.wallet_balance - res_t2) < final_price:
+                    raise StoreError(
+                        "insufficient_balance",
+                        self._format_insufficient_balance_err(
+                            lang=use_lang,
+                            settings=settings_in,
+                            final_price=final_price,
+                            wallet_balance=cust.wallet_balance if cust else 0,
+                            reserved_total=res_t2,
+                            reserved_items=res_i2,
+                        ),
+                    )
                 debited, new_balance = await cust_repo.debit_wallet_if_sufficient(
                     customer_tg_id, final_price
                 )
@@ -812,10 +947,17 @@ class StoreService:
                 await user_repo.update_tracking_fields(
                     bot_user_id,
                     last_known_used_bytes=0,
+                    notified_3d=False,
                     notified_2d=False,
                     low_time_notified=False,
                     notified_1h=False,
+                    notified_low_10pct=False,
                     low_vol_notified=False,
+                    notified_depleted=False,
+                    auto_renew_enabled=False,
+                    auto_renew_reserved_toman=0,
+                    fair_use_cycle_started_at=utc_now(),
+                    fair_use_pending_approval=False,
                 )
                 await user_repo.increment_reset_count(bot_user_id)
                 await user_repo.update_status(
@@ -867,3 +1009,341 @@ class StoreService:
                 "new_expiry_at": new_expiry,
             }
             return refreshed, summary
+
+    async def enable_auto_renew(
+        self, customer_tg_id: int, bot_user_id: int, lang: str = "fa"
+    ) -> dict:
+        async with self._customer_locks[customer_tg_id]:
+            async with self.db_manager.session() as session:
+                settings = await BotSettingsRepository(session).get()
+                cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+                use_lang = (cust.language if cust else lang) or "fa"
+                if not settings.auto_renew_enabled:
+                    raise StoreError(
+                        "auto_renew_disabled", tr(use_lang, "AUTO_RENEW_DISABLED_ADMIN")
+                    )
+
+            quote = await self.get_renewal_quote(
+                customer_tg_id, bot_user_id, lang=lang, ignore_window=True
+            )
+            renew_price = int(quote["gross_price"])
+
+            async with self.db_manager.session() as session:
+                cust_repo = CustomerRepository(session)
+                user_repo = UserRepository(session)
+                settings = await BotSettingsRepository(session).get()
+                cust = await cust_repo.get_by_id(customer_tg_id)
+                use_lang = (cust.language if cust else lang) or "fa"
+                res_tot, res_items = await cust_repo.get_reserved_balance(
+                    customer_tg_id, exclude_bot_user_id=bot_user_id
+                )
+                avail = max(0, (cust.wallet_balance if cust else 0) - res_tot)
+                if avail < renew_price:
+                    raise StoreError(
+                        "insufficient_balance",
+                        self._format_insufficient_balance_err(
+                            lang=use_lang,
+                            settings=settings,
+                            final_price=renew_price,
+                            wallet_balance=cust.wallet_balance if cust else 0,
+                            reserved_total=res_tot,
+                            reserved_items=res_items,
+                        ),
+                    )
+                await user_repo.update_tracking_fields(
+                    bot_user_id,
+                    auto_renew_enabled=True,
+                    auto_renew_reserved_toman=renew_price,
+                )
+            return {"user_name": quote["user_name"], "reserved_toman": renew_price}
+
+    async def disable_auto_renew(
+        self, customer_tg_id: int, bot_user_id: int, lang: str = "fa"
+    ) -> dict:
+        async with self._customer_locks[customer_tg_id]:
+            async with self.db_manager.session() as session:
+                user_repo = UserRepository(session)
+                user = await user_repo.get_by_id(bot_user_id)
+                if not user or user.customer_tg_id != customer_tg_id:
+                    raise StoreError("service_not_found", tr(lang, "SERVICE_NOT_FOUND"))
+                released = int(user.auto_renew_reserved_toman)
+                await user_repo.update_tracking_fields(
+                    bot_user_id,
+                    auto_renew_enabled=False,
+                    auto_renew_reserved_toman=0,
+                )
+            return {"user_name": user.name, "released_toman": released}
+
+    async def execute_auto_renew(self, bot_user_id: int) -> tuple[bool, dict | None]:
+        async with self.db_manager.session() as session:
+            user = await UserRepository(session).get_by_id(bot_user_id)
+            if (
+                not user
+                or not user.customer_tg_id
+                or not user.auto_renew_enabled
+                or user.status == UserStatus.DELETED.value
+            ):
+                return False, None
+            cust = await CustomerRepository(session).get_by_id(user.customer_tg_id)
+            use_lang = (cust.language if cust else "fa") or "fa"
+            customer_tg_id = user.customer_tg_id
+
+        try:
+            _, info = await self.renew_service(
+                customer_tg_id=customer_tg_id,
+                bot_user_id=bot_user_id,
+                discount_code=None,
+                lang=use_lang,
+            )
+        except Exception as err:
+            logger.warning("Auto-renew failed for service #%s: %s", bot_user_id, err)
+            return False, None
+
+        if self.bot:
+            async with self.db_manager.session() as session:
+                settings = await BotSettingsRepository(session).get()
+            amt_disp = format_currency_amount(
+                info["final_price"],
+                settings.active_currency or "IRT",
+                settings.eur_rate_toman,
+                settings.usd_rate_toman,
+                lang=use_lang,
+            )
+            exp_disp = format_date_localized(info["new_expiry_at"], lang=use_lang)
+            try:
+                await self.bot.send_message(
+                    chat_id=customer_tg_id,
+                    text=tr(
+                        use_lang,
+                        "AUTO_RENEW_EXECUTED_USER",
+                        name=info["user_name"],
+                        amount=amt_disp,
+                        expiry=exp_disp,
+                    ),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        return True, info
+
+    async def get_extra_traffic_quote(
+        self, customer_tg_id: int, bot_user_id: int, lang: str = "fa"
+    ) -> dict:
+        async with self.db_manager.session() as session:
+            settings = await BotSettingsRepository(session).get()
+            cust = await CustomerRepository(session).get_by_id(customer_tg_id)
+            use_lang = (cust.language if cust else lang) or "fa"
+            user = await UserRepository(session).get_by_id(bot_user_id)
+            if (
+                not user
+                or user.customer_tg_id != customer_tg_id
+                or user.status == UserStatus.DELETED.value
+            ):
+                raise StoreError("service_not_found", tr(use_lang, "SERVICE_NOT_FOUND"))
+            if not settings.extra_traffic_enabled or user.is_test:
+                raise StoreError(
+                    "extra_traffic_disabled", tr(use_lang, "EXTRA_TRAFFIC_DISABLED_ERR")
+                )
+            price_per_gb = 0
+            pkg = user.package
+            ct = user.config_type
+            if pkg is not None and pkg.allow_extra_traffic:
+                price_per_gb = pkg.extra_traffic_price_per_gb or (
+                    ct.extra_traffic_price_per_gb if ct else 0
+                )
+            elif ct is not None and ct.allow_extra_traffic:
+                price_per_gb = ct.extra_traffic_price_per_gb
+            if price_per_gb <= 0:
+                raise StoreError(
+                    "extra_traffic_disabled", tr(use_lang, "EXTRA_TRAFFIC_DISABLED_ERR")
+                )
+            res_tot, res_items = await CustomerRepository(session).get_reserved_balance(
+                customer_tg_id
+            )
+            avail = max(0, (cust.wallet_balance if cust else 0) - res_tot)
+            return {
+                "bot_user_id": user.id,
+                "user_name": user.name,
+                "ct_id": user.config_type_id,
+                "ct_name": ct.name if ct else user.section,
+                "price_per_gb": int(price_per_gb),
+                "wallet_balance": cust.wallet_balance if cust else 0,
+                "reserved_balance": res_tot,
+                "reserved_items": res_items,
+                "available_balance": avail,
+            }
+
+    async def purchase_extra_traffic(
+        self, customer_tg_id: int, bot_user_id: int, extra_gb: float, lang: str = "fa"
+    ) -> dict:
+        if extra_gb <= 0:
+            raise StoreError("invalid_volume", tr(lang, "INVALID_NUMBER_POSITIVE"))
+        async with self._customer_locks[customer_tg_id]:
+            quote = await self.get_extra_traffic_quote(customer_tg_id, bot_user_id, lang=lang)
+            cost_toman = int(round(extra_gb * quote["price_per_gb"]))
+            extra_bytes = gb_to_bytes(extra_gb)
+
+            async with self.db_manager.session() as session:
+                cust_repo = CustomerRepository(session)
+                settings = await BotSettingsRepository(session).get()
+                cust = await cust_repo.get_by_id(customer_tg_id)
+                use_lang = (cust.language if cust else lang) or "fa"
+                user = await UserRepository(session).get_by_id(bot_user_id)
+                if not user or user.customer_tg_id != customer_tg_id:
+                    raise StoreError("service_not_found", tr(use_lang, "SERVICE_NOT_FOUND"))
+                res_tot, res_items = await cust_repo.get_reserved_balance(customer_tg_id)
+                if not cust or (cust.wallet_balance - res_tot) < cost_toman:
+                    raise StoreError(
+                        "insufficient_balance",
+                        self._format_insufficient_balance_err(
+                            lang=use_lang,
+                            settings=settings,
+                            final_price=cost_toman,
+                            wallet_balance=cust.wallet_balance if cust else 0,
+                            reserved_total=res_tot,
+                            reserved_items=res_items,
+                        ),
+                    )
+                new_total_bytes = user.total_bytes + extra_bytes
+                user_exp = (
+                    user.expiry_at.replace(tzinfo=timezone.utc)
+                    if user.expiry_at.tzinfo is None
+                    else user.expiry_at
+                )
+                expiry_ms = 0 if user.no_expiry else int(user_exp.timestamp() * 1000)
+                grouped_clients = self.user_service._group_clients_by_email(user.clients)
+                user_panel_id = user.panel_id
+
+            adapter = await self.user_service.get_adapter(user_panel_id)
+            for email, uid, ib_ids in grouped_clients:
+                c_data = self.user_service._client_data_for(
+                    user,
+                    uid,
+                    email,
+                    total_bytes=new_total_bytes,
+                    expiry_ms=expiry_ms,
+                    enable=True,
+                )
+                await adapter.update_client(email, c_data, inbound_ids=ib_ids)
+
+            async with self.db_manager.session() as session:
+                cust_repo = CustomerRepository(session)
+                wal_repo = WalletRepository(session)
+                user_repo = UserRepository(session)
+                debited, new_balance = await cust_repo.debit_wallet_if_sufficient(
+                    customer_tg_id, cost_toman
+                )
+                if not debited:
+                    raise StoreError(
+                        "insufficient_balance", tr(use_lang, "ERR_INSUFFICIENT_BALANCE_SHORT")
+                    )
+                await user_repo.update_volume(bot_user_id, new_total_bytes)
+                await user_repo.update_status(
+                    bot_user_id, UserStatus.ACTIVE.value, clear_expired_marker=True
+                )
+                await wal_repo.add_transaction(
+                    customer_tg_id=customer_tg_id,
+                    tx_type=WalletTxType.PURCHASE.value,
+                    amount_toman=-cost_toman,
+                    gross_amount_toman=cost_toman,
+                    bot_user_id=bot_user_id,
+                    config_type_id=quote["ct_id"],
+                    description=f"ترافیک اضافه +{extra_gb:g} GB ({quote['user_name']})",
+                )
+            return {
+                "user_name": quote["user_name"],
+                "extra_gb": extra_gb,
+                "cost_toman": cost_toman,
+                "new_balance": new_balance,
+                "new_total_bytes": new_total_bytes,
+            }
+
+    async def approve_fair_use_reset(self, bot_user_id: int, admin_id: int) -> tuple[bool, str]:
+        async with self.db_manager.session() as session:
+            user = await UserRepository(session).get_by_id(bot_user_id)
+            if not user or user.status == UserStatus.DELETED.value:
+                return False, "سرویس یافت نشد."
+            grouped = self.user_service._group_clients_by_email(user.clients)
+            user_exp = (
+                user.expiry_at.replace(tzinfo=timezone.utc)
+                if user.expiry_at.tzinfo is None
+                else user.expiry_at
+            )
+            expiry_ms = 0 if user.no_expiry else int(user_exp.timestamp() * 1000)
+            panel_id = user.panel_id
+            cust_tg_id = user.customer_tg_id
+            user_name = user.name
+
+        adapter = await self.user_service.get_adapter(panel_id)
+        for email, uid, ib_ids in grouped:
+            await adapter.reset_client_traffic(email)
+            c_data = self.user_service._client_data_for(
+                user,
+                uid,
+                email,
+                total_bytes=user.total_bytes,
+                expiry_ms=expiry_ms,
+                enable=True,
+            )
+            await adapter.update_client(email, c_data, inbound_ids=ib_ids)
+
+        async with self.db_manager.session() as session:
+            user_repo = UserRepository(session)
+            await user_repo.update_tracking_fields(
+                bot_user_id,
+                last_known_used_bytes=0,
+                fair_use_cycle_started_at=utc_now(),
+                fair_use_pending_approval=False,
+                notified_low_10pct=False,
+                low_vol_notified=False,
+                notified_depleted=False,
+            )
+            await user_repo.update_status(
+                bot_user_id, UserStatus.ACTIVE.value, clear_expired_marker=True
+            )
+            await AuditLogRepository(session).log(
+                admin_id=admin_id,
+                action="FAIR_USE_TRAFFIC_RESET",
+                target=user_name,
+                details="Traffic reset only; expiry untouched",
+            )
+            cust = await CustomerRepository(session).get_by_id(cust_tg_id) if cust_tg_id else None
+            c_lang = cust.language if cust else "fa"
+
+        if self.bot and cust_tg_id:
+            try:
+                await self.bot.send_message(
+                    chat_id=cust_tg_id,
+                    text=tr(c_lang, "FAIR_USE_AUTO_RESET_USER", name=user_name),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        return True, f"✅ حجم سرویس {user_name} ریست شد (تاریخ انقضا بدون تغییر ماند)."
+
+    async def reject_fair_use_reset(self, bot_user_id: int, admin_id: int) -> tuple[bool, str]:
+        async with self.db_manager.session() as session:
+            user_repo = UserRepository(session)
+            user = await user_repo.get_by_id(bot_user_id)
+            if not user:
+                return False, "سرویس یافت نشد."
+            await user_repo.update_tracking_fields(bot_user_id, fair_use_pending_approval=False)
+            cust = (
+                await CustomerRepository(session).get_by_id(user.customer_tg_id)
+                if user.customer_tg_id
+                else None
+            )
+            c_lang = cust.language if cust else "fa"
+            cust_tg_id = user.customer_tg_id
+            user_name = user.name
+
+        if self.bot and cust_tg_id:
+            try:
+                await self.bot.send_message(
+                    chat_id=cust_tg_id,
+                    text=tr(c_lang, "FAIR_USE_REJECTED_USER", name=user_name),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        return True, f"❌ درخواست ریست حجم سرویس {user_name} رد شد."

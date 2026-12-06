@@ -35,11 +35,12 @@ Dieses Projekt ist ein eigenständiger Verwaltungs-, Shop- und Automatisierungsc
 - **5-Button-Beleggruppe & Ban/Unban-Verwaltung:** Zahlungsbelege landen in einer verifizierten **Beleggruppe** (schnell koppelbar per `/setreceiptgroup` in der Gruppe oder in den Einstellungen) mit `@username`, Sollbetrag und 5 Buttons: **`✅ Accept`**, **`❌ Reject`**, **`💬 Reply`** (Direktantwort in der Gruppe mit automatischem Löschen der Admin-Nachricht und vollständigem Admin-/Nutzer-Verlauf direkt in derselben Belegnachricht unter `____________`, inkl. Direktlink auf angehängte Nutzer-Fotos), **`✏️ Preis anpassen`** (Betragseingabe in der Gruppe mit automatischem Löschen, Protokoll unter `____________` und direkter Wallet-Gutschrift) sowie **`🚫 Nutzer sperren (Ban)`** plus **Entsperr-Panel (Unban)**.
 - Bereich `Meine Pakete` mit Restvolumen (oder Unbegrenzt-Status), Restlaufzeit, Subscription-Link, einzelnen Config-Links und QR-Codes.
 
-### 2. Dynamische Config-Typen, Paket-Editor & Test-Accounts
-- Der Admin legt beliebige Config-Typen (z. B. Tunnel oder International) an, verknüpft `3x-ui`-Inbounds und zeigt **feste Pakete sowie nutzungsbasierten GB-Kauf gemeinsam** auf derselben Auswahlseite an (inkl. unbegrenztem Datenvolumen `totalGB = 0` mit `limitIp` und `limitHwid`).
-- RTL-sichere Paketdarstellung und interaktive **Paket-Detail- & Bearbeitungskarte** — ein Klick auf ein Paket öffnet alle Felder zum direkten Bearbeiten (Name, Volumen, Laufzeit, IP-Limit, Preis, Aktiv-Status) oder bestätigten Löschen.
-- Dediziertes Test-Account-System mit Auswahl einzelner Inbound-Teilmengen je Config-Typ, eigenem Volumen-, Zeit- und IP-Limit sowie globalem oder typabhängigem einmaligem/periodischem Cooldown.
-- Automatische Bereinigung abgelaufener Test-, Tunnel- und International-Accounts nach konfigurierbarer Aufbewahrungsfrist.
+### 2. Multi-Panel 3x-ui, Regionen, Paket-Kategorien, Zusatz-Traffic & Fair-Use Unbegrenzt
+- **Multi-Panel-Unterstützung & Regionsanzeige:** Mehrere `3x-ui`-Panels gleichzeitig verwalten (`adm:panels`) mit automatischer GeoIP-Erkennung oder manueller Länderflagge/Region; beim Anlegen eines Config-Typs wird zuerst das Zielpanel gewählt und dessen Flagge & Region angezeigt (vom Admin umschaltbar).
+- **Shop-Kategorien («Pakete»):** Übergeordnete Kategorien (`adm:categories`) strukturieren die erste Kaufseite (Kategorie → Config-Typ → Tarife & GB-Kauf) inkl. vollständiger Kaufvorschau mit **Region, Volumen und Laufzeit** (inkl. volumenbasierter Tarife ohne Zeitlimit `0 Tage`).
+- **Zusatz-Traffic & intelligente Volumenwarnungen:** Pro-GB-Nachbuchung für feste Tarife in «Meine Pakete» mit automatischen Benachrichtigungen bei **< 10 % Restvolumen** (inkl. GB-Preis & Direkt-Button), bei **1 GB Rest** (nur wenn 10 % des Tarifs > 1 GB sind) sowie bei **Aufbrauch**.
+- **Automatische Verlängerung mit Guthaben-Reservierung:** Standardmäßig deaktiviert; beim Aktivieren wird der Verlängerungsbetrag im Wallet **blockiert** und für andere Käufe gesperrt (bei unzureichendem verfügbarem Guthaben werden exakter Fehlbetrag, reservierter Betrag und Hinweis zur Freigabe angezeigt). Bei deaktivierter Auto-Verlängerung erfolgen Erinnerungen **3 Tage** und **1 Tag** vor Ablauf; bei aktivierter Auto-Verlängerung entfallen Erinnerungen und die Verlängerung erfolgt automatisch.
+- **Fair-Use-Unbegrenzt-Tarife:** Nominelles Fair-Use-Volumen plus Prüfzeitraum (z. B. 14 Tage). Bei vorzeitigem Aufbrauch erfolgt eine Missbrauchswarnung (Support / Zusatz-Traffic); nach Ablauf des Zeitraums wird **nur das Volumen zurückgesetzt** (Laufzeit unverändert) — automatisch oder nach 1-Klick-Admin-Freigabe. Alle Features sind zentral im Admin-Panel (`adm:feature_toggles`) schaltbar.
 
 ### 3. Pflichtbeitritt, Kampagnen & Paketgebundene Rabatte
 - **Pflichtmitgliedschaft für Kanäle/Gruppen:** Vom Admin umschaltbare Beitrittsprüfung für einen oder mehrere Telegram-Kanäle/-Gruppen. Vor dem Hinzufügen prüft der Bot automatisch per Telegram-API, ob er selbst Admin/Mitglied ist, und fordert andernfalls zuerst die Aufnahme an.
@@ -87,6 +88,8 @@ xui-bot/
 │   │   ├── client.py
 │   │   ├── exceptions.py
 │   │   ├── links.py
+│   │   ├── manager.py
+│   │   ├── regions.py
 │   │   ├── types.py
 │   │   └── adapters/
 │   ├── services/
@@ -103,6 +106,7 @@ xui-bot/
 │   ├── handlers/
 │   │   ├── admin.py
 │   │   ├── admin_discounts.py
+│   │   ├── admin_panels.py
 │   │   ├── admin_store.py
 │   │   ├── billing.py
 │   │   ├── create_user.py

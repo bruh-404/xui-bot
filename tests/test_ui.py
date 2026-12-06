@@ -133,7 +133,7 @@ def test_keyboard_builders():
 
     assert len(customer_menu_keyboard(is_super_admin=False).inline_keyboard) == 3
     assert len(customer_menu_keyboard(is_super_admin=True).inline_keyboard) == 4
-    assert len(store_admin_dashboard_keyboard().inline_keyboard) == 6
+    assert len(store_admin_dashboard_keyboard().inline_keyboard) == 7
 
 
 @pytest.mark.asyncio
@@ -287,8 +287,8 @@ async def test_auth_middleware_added_admin_access_and_deactivation(tmp_path):
 
     super_kb = store_admin_dashboard_keyboard(is_super_admin=True)
     sub_kb = store_admin_dashboard_keyboard(is_super_admin=False)
-    assert len(super_kb.inline_keyboard) == 6
-    assert len(sub_kb.inline_keyboard) == 6
+    assert len(super_kb.inline_keyboard) == 7
+    assert len(sub_kb.inline_keyboard) == 7
     assert any(b.callback_data == "adm:admins:1" for r in super_kb.inline_keyboard for b in r)
     assert not any(b.callback_data == "adm:admins:1" for r in sub_kb.inline_keyboard for b in r)
 

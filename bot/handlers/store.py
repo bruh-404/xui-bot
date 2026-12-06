@@ -19,8 +19,10 @@ from bot.db.store_repository import (
     ConfigTypeRepository,
     CustomerRepository,
     PackageRepository,
+    StoreCategoryRepository,
 )
 from bot.handlers.middlewares import safe_edit_message
+from bot.panel.regions import format_region_label
 from bot.services.campaigns import (
     CampaignService,
     is_campaign_within_schedule,
@@ -36,11 +38,13 @@ from bot.ui.formatters import (
     format_date_localized,
     format_progress_bar,
     format_remaining_time,
+    format_vol_short,
     split_long_message,
 )
 from bot.ui.i18n import status_label, tr
 from bot.ui.keyboards import (
     back_home_keyboard,
+    buy_categories_keyboard,
     buy_config_types_keyboard,
     buy_packages_keyboard,
     cancel_keyboard,
@@ -59,6 +63,7 @@ router = Router(name="store_router")
 
 class StoreBuySG(StatesGroup):
     waiting_custom_gb = State()
+    waiting_extra_traffic_gb = State()
     confirming_checkout = State()
     waiting_discount_code = State()
     waiting_direct_receipt = State()
@@ -123,6 +128,11 @@ async def _render_checkout_card(
     async with store_service.db_manager.session() as session:
         settings = await BotSettingsRepository(session).get()
         eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
+        ct_obj = (
+            await ConfigTypeRepository(session).get_by_id(int(data["ct_id"]))
+            if data.get("ct_id") is not None
+            else None
+        )
 
     gross_disp = format_currency_amount(
         preview["gross_price"], currency, eur_rate, usd_rate, lang=lang
@@ -130,9 +140,10 @@ async def _render_checkout_card(
     final_disp = format_currency_amount(
         preview["final_price"], currency, eur_rate, usd_rate, lang=lang
     )
-    wal_disp = format_currency_amount(
-        preview["wallet_balance"], currency, eur_rate, usd_rate, lang=lang
-    )
+    avail_bal = int(preview.get("available_balance", preview["wallet_balance"]))
+    reserved_bal = int(preview.get("reserved_balance", 0))
+    reserved_items = preview.get("reserved_items") or []
+    wal_disp = format_currency_amount(avail_bal, currency, eur_rate, usd_rate, lang=lang)
 
     disc_line = ""
     if preview["discount_amount"] > 0:
@@ -146,7 +157,7 @@ async def _render_checkout_card(
         )
         disc_line = f"🎟 {tag}: <b>-{d_disp}</b>\n"
 
-    shortfall_toman = max(0, preview["final_price"] - preview["wallet_balance"])
+    shortfall_toman = max(0, preview["final_price"] - avail_bal)
     shortfall_disp: str | None = None
     shortfall_line = ""
     if not preview["can_afford"] and shortfall_toman > 0:
@@ -161,18 +172,40 @@ async def _render_checkout_card(
         else tr(lang, "CHECKOUT_HINT_DIRECT")
     )
 
+    spec_prefix = ""
+    if settings.show_region_enabled and ct_obj and ct_obj.panel:
+        reg_lbl = format_region_label(
+            ct_obj.panel.region_code, ct_obj.panel.region_flag, ct_obj.panel.region_name, lang=lang
+        )
+        if reg_lbl:
+            spec_prefix += tr(lang, "CHECKOUT_REGION_LINE", region=bidi_isolate(reg_lbl))
+    if "spec_vol_gb" in data or "spec_dur_days" in data:
+        is_fu_u = bool(data.get("spec_fair_use_unlimited", False))
+        vol_v = float(data.get("spec_vol_gb", 0))
+        vol_disp = format_vol_short(0 if is_fu_u else vol_v, lang=lang)
+        dur_v = int(data.get("spec_dur_days", 0))
+        dur_disp = (
+            tr(lang, "NO_TIME_LIMIT") if dur_v <= 0 else tr(lang, "DURATION_DAYS_FMT", d=dur_v)
+        )
+        spec_prefix += tr(lang, "CHECKOUT_SPECS_LINE", vol=vol_disp, dur=dur_disp)
+
     text = tr(
         lang,
         "CHECKOUT_SUMMARY_CURR",
         ct_name=bidi_isolate(data["ct_name"]),
         pkg_label=bidi_isolate(data["pkg_label"]),
         gross_display=gross_disp,
-        discount_line=disc_line,
+        discount_line=spec_prefix + disc_line,
         final_display=final_disp,
         wallet_display=wal_disp,
         shortfall_line=shortfall_line,
         action_hint=action_hint,
     )
+    if reserved_bal > 0 and reserved_items:
+        res_disp = format_currency_amount(reserved_bal, currency, eur_rate, usd_rate, lang=lang)
+        sep = "، " if lang == "fa" else ", "
+        svcs = sep.join(name for name, _ in reserved_items)
+        text += tr(lang, "WALLET_RESERVED_NOTICE", reserved=res_disp, services=svcs)
     if preview["final_price"] == 0:
         text += tr(lang, "CHECKOUT_FREE_NOTICE")
     elif skip_auto:
@@ -215,16 +248,58 @@ async def cb_buy_menu(
 ):
     await state.clear()
     async with db_manager.session() as session:
+        settings = await BotSettingsRepository(session).get()
+        cats = await StoreCategoryRepository(session).list_all(active_only=True)
         cts = await ConfigTypeRepository(session).list_all(active_only=True)
 
     if not cts:
         await query.answer(tr(lang, "NO_ACTIVE_CONFIG_TYPES"), show_alert=True)
         return
 
+    if cats:
+        has_unassigned = any(ct.category_id is None for ct in cts)
+        await safe_edit_message(
+            query,
+            text=tr(lang, "SELECT_CATEGORY"),
+            reply_markup=buy_categories_keyboard(cats, has_unassigned=has_unassigned, lang=lang),
+        )
+        await query.answer()
+        return
+
     await safe_edit_message(
         query,
         text=tr(lang, "BUY_CHOOSE_CONFIG_TYPE"),
-        reply_markup=buy_config_types_keyboard(cts, lang=lang),
+        reply_markup=buy_config_types_keyboard(
+            cts, lang=lang, show_region=bool(settings.show_region_enabled)
+        ),
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("buy_cat:"))
+async def cb_buy_category(
+    query: CallbackQuery,
+    db_manager: DatabaseManager,
+    lang: str = "fa",
+):
+    cat_id = int(query.data.split(":")[1])
+    async with db_manager.session() as session:
+        settings = await BotSettingsRepository(session).get()
+        cts = await ConfigTypeRepository(session).list_by_category(
+            None if cat_id == 0 else cat_id, active_only=True
+        )
+    if not cts:
+        await query.answer(tr(lang, "NO_ACTIVE_CONFIG_TYPES"), show_alert=True)
+        return
+    await safe_edit_message(
+        query,
+        text=tr(lang, "BUY_CHOOSE_CONFIG_TYPE"),
+        reply_markup=buy_config_types_keyboard(
+            cts,
+            lang=lang,
+            show_region=bool(settings.show_region_enabled),
+            back_cb="cust:buy",
+        ),
     )
     await query.answer()
 
@@ -243,13 +318,21 @@ async def cb_buy_choose_package(
             await query.answer(tr(lang, "SECTION_INACTIVE"), show_alert=True)
             return
         pkgs = await PackageRepository(session).list_for_config_type(ct_id, active_only=True)
+        cats = await StoreCategoryRepository(session).list_all(active_only=True)
         settings = await BotSettingsRepository(session).get()
         eur_rate, usd_rate = settings.eur_rate_toman, settings.usd_rate_toman
 
     text = tr(lang, "BUY_CHOOSE_PACKAGE", ct_name=bidi_isolate(ct.name))
+    if settings.show_region_enabled and ct.panel:
+        reg_lbl = format_region_label(
+            ct.panel.region_code, ct.panel.region_flag, ct.panel.region_name, lang=lang
+        )
+        if reg_lbl:
+            text += f"\n🌍 <b>{bidi_isolate(reg_lbl)}</b>"
     if ct.description:
         text += f"\n\nℹ️ <i>{ct.description}</i>"
 
+    back_cb = f"buy_cat:{ct.category_id or 0}" if cats else "cust:buy"
     await safe_edit_message(
         query,
         text=text,
@@ -260,6 +343,7 @@ async def cb_buy_choose_package(
             currency=currency,
             eur_rate=eur_rate,
             usd_rate=usd_rate,
+            back_cb=back_cb,
         ),
     )
     await query.answer()
@@ -290,6 +374,9 @@ async def cb_select_fixed_package(
         ct_name=ct.name,
         pkg_label=pkg.name,
         gross_price=pkg.price_toman,
+        spec_vol_gb=pkg.volume_gb,
+        spec_dur_days=pkg.duration_days,
+        spec_fair_use_unlimited=bool(pkg.is_fair_use_unlimited),
         discount_code=None,
         discount_mode="auto",
         effective_discount_code=None,
@@ -373,6 +460,9 @@ async def msg_custom_gb_input(
         ct_name=ct.name,
         pkg_label=pkg_lbl,
         gross_price=gross_price,
+        spec_vol_gb=vol_gb,
+        spec_dur_days=ct.custom_gb_default_days,
+        spec_fair_use_unlimited=False,
         discount_code=None,
         discount_mode="auto",
         effective_discount_code=None,
@@ -715,6 +805,44 @@ async def cb_checkout_confirm(
     skip_auto_dc = bool(data.get("skip_auto_discount", False))
 
     try:
+        if data["buy_mode"] == "extra_traffic":
+            info = await store_service.purchase_extra_traffic(
+                customer_tg_id=query.from_user.id,
+                bot_user_id=int(data["renew_bot_user_id"]),
+                extra_gb=float(data["volume_gb"]),
+                lang=lang,
+            )
+            await state.clear()
+            async with db_manager.session() as session:
+                settings = await BotSettingsRepository(session).get()
+            cost_disp = format_currency_amount(
+                info["cost_toman"],
+                currency,
+                settings.eur_rate_toman,
+                settings.usd_rate_toman,
+                lang=lang,
+            )
+            bal_disp = format_currency_amount(
+                info["new_balance"],
+                currency,
+                settings.eur_rate_toman,
+                settings.usd_rate_toman,
+                lang=lang,
+            )
+            text = tr(
+                lang,
+                "EXTRA_TRAFFIC_SUCCESS",
+                name=info["user_name"],
+                gb=info["extra_gb"],
+                cost=cost_disp,
+                balance=bal_disp,
+            )
+            await safe_edit_message(
+                query,
+                text=text,
+                reply_markup=customer_menu_keyboard(is_super_admin=is_admin_view, lang=lang),
+            )
+            return
         if data["buy_mode"] == "renew":
             _, info = await store_service.renew_service(
                 customer_tg_id=query.from_user.id,
@@ -827,12 +955,32 @@ async def cb_my_packages(query: CallbackQuery, store_service: StoreService, lang
 
 
 @router.callback_query(F.data.startswith("mypkg:view:"))
-async def cb_my_package_view(query: CallbackQuery, store_service: StoreService, lang: str = "fa"):
+async def cb_my_package_view(
+    query: CallbackQuery,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
     user_id = int(query.data.split(":")[2])
+    await _render_my_package_detail(query, store_service, user_id, lang=lang, currency=currency)
+    await query.answer()
+
+
+async def _render_my_package_detail(
+    target: CallbackQuery | Message,
+    store_service: StoreService,
+    user_id: int,
+    lang: str = "fa",
+    currency: str = "IRT",
+) -> None:
+    customer_tg_id = target.from_user.id
     try:
-        card = await store_service.get_customer_package_details(query.from_user.id, user_id)
+        card = await store_service.get_customer_package_details(customer_tg_id, user_id)
     except Exception:
-        await query.answer(tr(lang, "SERVICE_NOT_FOUND"), show_alert=True)
+        if isinstance(target, CallbackQuery):
+            await target.answer(tr(lang, "SERVICE_NOT_FOUND"), show_alert=True)
+        else:
+            await target.answer(tr(lang, "SERVICE_NOT_FOUND"))
         return
 
     user = card["user"]
@@ -858,6 +1006,16 @@ async def cb_my_package_view(query: CallbackQuery, store_service: StoreService, 
         else tr(lang, "LIMIT_IP_USERS", n=user.limit_ip)
     )
     status_display = card["status_fa"] if lang == "fa" else status_label(user.status, lang=lang)
+    rem_time_txt = (
+        tr(lang, "NO_TIME_LIMIT")
+        if user.no_expiry
+        else format_remaining_time(user.expiry_at, lang=lang)
+    )
+    exp_date_txt = (
+        tr(lang, "NO_TIME_LIMIT")
+        if user.no_expiry
+        else format_date_localized(user.expiry_at, lang=lang)
+    )
     text = tr(
         lang,
         "MY_PACKAGE_DETAIL",
@@ -868,18 +1026,192 @@ async def cb_my_package_view(query: CallbackQuery, store_service: StoreService, 
         remaining_vol=remaining_vol,
         used_vol=used_vol,
         progress_section=progress_section,
-        remaining_time=format_remaining_time(user.expiry_at, lang=lang),
-        expiry_date=format_date_localized(user.expiry_at, lang=lang),
+        remaining_time=rem_time_txt,
+        expiry_date=exp_date_txt,
         limit_ip=limit_txt,
+    )
+    if card.get("show_region_enabled") and user.panel:
+        reg_lbl = format_region_label(
+            user.panel.region_code, user.panel.region_flag, user.panel.region_name, lang=lang
+        )
+        if reg_lbl:
+            text += tr(lang, "MY_PACKAGE_REGION_LINE", region=bidi_isolate(reg_lbl))
+    if card.get("auto_renew_feature_enabled"):
+        async with store_service.db_manager.session() as session:
+            s = await BotSettingsRepository(session).get()
+        if user.auto_renew_enabled:
+            res_disp = format_currency_amount(
+                user.auto_renew_reserved_toman,
+                currency,
+                s.eur_rate_toman,
+                s.usd_rate_toman,
+                lang=lang,
+            )
+            st_lbl = f"🟢 ({res_disp})"
+        else:
+            st_lbl = "⚪"
+        text += tr(lang, "MY_PACKAGE_AUTO_RENEW_LINE", state=st_lbl)
+
+    kb = my_package_details_keyboard(
+        user.id,
+        lang=lang,
+        can_renew=bool(card.get("can_renew", False)),
+        can_extra_traffic=bool(card.get("can_extra_traffic", False)),
+        auto_renew_feature_enabled=bool(card.get("auto_renew_feature_enabled", False)),
+        auto_renew_on=bool(user.auto_renew_enabled),
+    )
+    if isinstance(target, CallbackQuery):
+        await safe_edit_message(target, text=text, reply_markup=kb)
+    else:
+        await target.answer(text=text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.callback_query(F.data.startswith("mypkg:ar_on:"))
+async def cb_my_package_auto_renew_on(
+    query: CallbackQuery,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    user_id = int(query.data.split(":")[2])
+    try:
+        info = await store_service.enable_auto_renew(query.from_user.id, user_id, lang=lang)
+    except StoreError as e:
+        await query.answer(e.message[:200], show_alert=True)
+        if query.message:
+            await query.message.answer(e.message, parse_mode="HTML")
+        return
+    async with store_service.db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+    amt_disp = format_currency_amount(
+        info["reserved_toman"], currency, s.eur_rate_toman, s.usd_rate_toman, lang=lang
+    )
+    await query.answer("✅", show_alert=False)
+    if query.message:
+        await query.message.answer(
+            tr(lang, "AUTO_RENEW_ENABLED_OK", name=info["user_name"], amount=amt_disp),
+            parse_mode="HTML",
+        )
+    await _render_my_package_detail(query, store_service, user_id, lang=lang, currency=currency)
+
+
+@router.callback_query(F.data.startswith("mypkg:ar_off:"))
+async def cb_my_package_auto_renew_off(
+    query: CallbackQuery,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    user_id = int(query.data.split(":")[2])
+    try:
+        info = await store_service.disable_auto_renew(query.from_user.id, user_id, lang=lang)
+    except StoreError as e:
+        await query.answer(e.message[:200], show_alert=True)
+        return
+    async with store_service.db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+    amt_disp = format_currency_amount(
+        info["released_toman"], currency, s.eur_rate_toman, s.usd_rate_toman, lang=lang
+    )
+    await query.answer("✅", show_alert=False)
+    if query.message:
+        await query.message.answer(
+            tr(lang, "AUTO_RENEW_DISABLED_OK", name=info["user_name"], amount=amt_disp),
+            parse_mode="HTML",
+        )
+    await _render_my_package_detail(query, store_service, user_id, lang=lang, currency=currency)
+
+
+@router.callback_query(F.data.startswith("mypkg:xtraf:"))
+async def cb_my_package_extra_traffic_start(
+    query: CallbackQuery,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    user_id = int(query.data.split(":")[2])
+    try:
+        quote = await store_service.get_extra_traffic_quote(query.from_user.id, user_id, lang=lang)
+    except StoreError as e:
+        await query.answer(e.message, show_alert=True)
+        return
+    async with store_service.db_manager.session() as session:
+        s = await BotSettingsRepository(session).get()
+    p_disp = format_currency_amount(
+        quote["price_per_gb"], currency, s.eur_rate_toman, s.usd_rate_toman, lang=lang
+    )
+    av_disp = format_currency_amount(
+        quote["available_balance"], currency, s.eur_rate_toman, s.usd_rate_toman, lang=lang
+    )
+    await state.set_state(StoreBuySG.waiting_extra_traffic_gb)
+    await state.update_data(
+        xtraf_bot_user_id=user_id,
+        xtraf_user_name=quote["user_name"],
+        xtraf_ct_id=quote["ct_id"],
+        xtraf_ct_name=quote["ct_name"],
+        xtraf_price_per_gb=quote["price_per_gb"],
     )
     await safe_edit_message(
         query,
-        text=text,
-        reply_markup=my_package_details_keyboard(
-            user.id, lang=lang, can_renew=bool(card.get("can_renew", False))
+        text=tr(
+            lang,
+            "PROMPT_EXTRA_TRAFFIC",
+            name=quote["user_name"],
+            price_per_gb=p_disp,
+            avail_balance=av_disp,
         ),
+        reply_markup=cancel_keyboard(lang=lang),
     )
     await query.answer()
+
+
+@router.message(StoreBuySG.waiting_extra_traffic_gb)
+async def msg_extra_traffic_gb_input(
+    message: Message,
+    state: FSMContext,
+    store_service: StoreService,
+    lang: str = "fa",
+    currency: str = "IRT",
+):
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    try:
+        vol_gb = float(raw)
+        if vol_gb <= 0 or vol_gb > 5000:
+            raise ValueError
+    except ValueError:
+        await message.answer(tr(lang, "INVALID_NUMBER_POSITIVE"))
+        return
+
+    data = await state.get_data()
+    gross_price = int(round(vol_gb * int(data["xtraf_price_per_gb"])))
+    pkg_lbl = (
+        f"➕ Extra Traffic +{vol_gb:g} GB ({data['xtraf_user_name']})"
+        if lang != "fa"
+        else f"➕ ترافیک اضافه +{vol_gb:g} گیگ ({data['xtraf_user_name']})"
+    )
+    await state.set_state(StoreBuySG.confirming_checkout)
+    await state.update_data(
+        buy_mode="extra_traffic",
+        renew_bot_user_id=int(data["xtraf_bot_user_id"]),
+        ct_id=data["xtraf_ct_id"],
+        ct_name=data["xtraf_ct_name"],
+        pkg_label=pkg_lbl,
+        volume_gb=vol_gb,
+        gross_price=gross_price,
+        spec_vol_gb=vol_gb,
+        discount_code=None,
+        discount_mode="none",
+        effective_discount_code=None,
+        skip_auto_discount=True,
+    )
+    await _render_checkout_card(
+        message, state, store_service, message.from_user.id, lang=lang, currency=currency
+    )
 
 
 @router.callback_query(F.data.startswith("mypkg:renew:"))
@@ -906,6 +1238,8 @@ async def cb_my_package_renew(
         ct_name=quote["ct_name"],
         pkg_label=f"🔄 {quote['pkg_label']} ({quote['user_name']})",
         gross_price=quote["gross_price"],
+        spec_vol_gb=quote.get("volume_gb"),
+        spec_dur_days=quote.get("duration_days"),
         discount_code=None,
         discount_mode="auto",
         effective_discount_code=None,

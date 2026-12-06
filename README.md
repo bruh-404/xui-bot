@@ -35,11 +35,13 @@ This project is a standalone management, storefront, and automation client built
 - **5-Button Receipts Group Moderation & Ban/Unban:** Forwarded receipts go to a verified admin **Receipts Group** (bindable via `/setreceiptgroup` inside the group or Admin Settings) with the customer's `@username`, expected amount, and 5 inline controls: **`✅ Accept`**, **`❌ Reject`**, **`💬 Reply`** (in-group reply mode that deletes the admin's message and appends the entire admin/customer conversation inline under `____________` on the single original receipt message, turning attached customer reply photos into clickable deep links right to the photo message), **`✏️ Edit Price`** (in-group price input that deletes the admin's message, logs the change under `____________`, and credits the actual received amount to the user's wallet), and **`🚫 Ban User`** — paired with an **Unban** panel in Admin Settings.
 - `My Packages` dashboard showing active subscriptions, remaining traffic (or unlimited status), remaining duration, subscription URL, per-inbound links, and QR codes.
 
-### 2. Dynamic Config Types, Packages & Test Accounts
-- Admin creates custom config types (such as Tunnel or International), links target `3x-ui` inbounds, and displays **both fixed packages and dynamic pay-per-GB purchases side by side** on the customer plan screen (including unlimited `totalGB = 0` accounts with `limitIp` and `limitHwid`).
-- Full-width RTL-safe package list and interactive **Package Detail & Edit Card** — click any plan to inspect all parameters and edit its name, volume, duration, IP limit, price, active state, or delete it with confirmation.
+### 2. Multi-Panel 3x-ui, Regions, Categories, Extra Traffic & Fair-Use Unlimited
+- **Multi-Panel `3x-ui` Support & Region Display:** Connect multiple `3x-ui` panels (`adm:panels`) with automatic GeoIP country/flag detection or custom region selection. When creating a Config Type, the admin selects its target panel first and displays its flag & region alongside the name (toggleable via `show_region_enabled`).
+- **Storefront Categories («Packages»):** Admins can create top-level Store Categories (`adm:categories`) so page 1 of checkout displays categories -> config types -> plans & custom GB side by side, with a full pre-purchase summary showing **Region, Volume, and Duration** (supporting `0` days = unlimited time).
+- **Extra Traffic Top-Up & Smart Low-Volume Alerts:** Admins can enable per-GB extra traffic purchases on fixed plans (`adm:feature_toggles`, per Config Type or Package). Customers receive automatic alerts at **<10% remaining** (with tariff & 1-tap buy button), at **1 GB remaining** (only if 10% of the plan exceeds 1 GB), and upon **depletion**.
+- **Auto-Renewal with Wallet Balance Blocking:** Customers can enable Auto-Renew on any paid subscription (default OFF), reserving/blocking the renewal amount in their wallet so it cannot be spent elsewhere (showing exact shortfall + blocked amount & release instructions if another purchase lacks available balance). When Auto-Renew is OFF, reminders fire **3 days** and **1 day** before expiry; when ON, expiry reminders are suppressed and renewal runs automatically.
+- **Fair-Use Unlimited Plans:** Mark fixed plans as Unlimited with a nominal traffic guardrail and configurable reset window (e.g., 14 days). Exhausting before the threshold triggers a suspicious-usage alert; exhausting after the threshold resets **only traffic** (never touching expiry) either automatically or after 1-click admin approval.
 - Dedicated test configuration system supporting per-type inbound subsets, configurable traffic/duration/IP limits, and either shared global or independent per-type periodic/lifetime cooldowns.
-- Automatic removal of expired or depleted test and paid clients from the panel after a configurable retention period per config type.
 
 ### 3. Forced Channel Join, Campaigns & Package-Scoped Discounts
 - **Forced Channel/Group Membership:** Admin-toggleable forced-join gate across one or more Telegram channels/groups. Before adding any chat, the bot automatically checks via Telegram API that it is already an admin/member and prompts the admin to add it first if not.
@@ -88,6 +90,8 @@ xui-bot/
 │   │   ├── client.py
 │   │   ├── exceptions.py
 │   │   ├── links.py
+│   │   ├── manager.py
+│   │   ├── regions.py
 │   │   ├── types.py
 │   │   └── adapters/
 │   ├── services/
@@ -104,6 +108,7 @@ xui-bot/
 │   ├── handlers/
 │   │   ├── admin.py
 │   │   ├── admin_discounts.py
+│   │   ├── admin_panels.py
 │   │   ├── admin_store.py
 │   │   ├── billing.py
 │   │   ├── create_user.py

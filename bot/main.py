@@ -14,6 +14,7 @@ from bot.db.session import DatabaseManager
 from bot.handlers import (
     admin,
     admin_discounts,
+    admin_panels,
     admin_store,
     billing,
     create_user,
@@ -24,6 +25,7 @@ from bot.handlers import (
 )
 from bot.handlers.middlewares import AuthMiddleware
 from bot.panel.client import PanelClient
+from bot.panel.manager import PanelManager
 from bot.services.billing import BillingService
 from bot.services.campaigns import CampaignService
 from bot.services.discounts import DiscountService
@@ -112,6 +114,13 @@ async def main() -> None:
             "Initial panel connection failed: %s. Bot will start and retry automatically.", e
         )
 
+    panel_manager = PanelManager(
+        db_manager=db_manager,
+        default_client=panel_client,
+        default_custom_sub_url=settings.custom_sub_url,
+    )
+    await panel_manager.ensure_default_panel(settings)
+
     bot = Bot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
@@ -122,6 +131,7 @@ async def main() -> None:
         db_manager=db_manager,
         panel_client=panel_client,
         custom_sub_url=settings.custom_sub_url,
+        panel_manager=panel_manager,
     )
     billing_service = BillingService(
         db_manager=db_manager,
@@ -142,6 +152,7 @@ async def main() -> None:
         discount_service=discount_service,
         super_admin_id=settings.super_admin_id,
         campaign_service=campaign_service,
+        bot=bot,
     )
     finance_service = FinanceService(
         db_manager=db_manager,
@@ -157,6 +168,8 @@ async def main() -> None:
         interval_seconds=settings.enforcer_interval_seconds,
         cleanup_interval_minutes=settings.cleanup_interval_minutes,
         bot=bot,
+        panel_manager=panel_manager,
+        store_service=store_service,
     )
     enforcer.scheduler.add_job(
         finance_service.check_server_renewals,
@@ -170,6 +183,7 @@ async def main() -> None:
     dp["settings"] = settings
     dp["db_manager"] = db_manager
     dp["panel_client"] = panel_client
+    dp["panel_manager"] = panel_manager
     dp["user_service"] = user_service
     dp["billing_service"] = billing_service
     dp["discount_service"] = discount_service
@@ -186,6 +200,7 @@ async def main() -> None:
     dp.include_router(start.router)
     dp.include_router(wallet.router)
     dp.include_router(store.router)
+    dp.include_router(admin_panels.router)
     dp.include_router(admin_discounts.router)
     dp.include_router(admin_store.router)
     dp.include_router(create_user.router)
@@ -208,7 +223,7 @@ async def main() -> None:
     finally:
         logger.info("Shutting down bot subsystems...")
         enforcer.stop()
-        await panel_client.close()
+        await panel_manager.close_all()
         await db_manager.close()
         await bot.session.close()
         logger.info("All subsystems shut down gracefully.")

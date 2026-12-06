@@ -147,15 +147,15 @@ async def test_renewal_rules_reset_time_volume_and_three_stage_reminders(renew_e
     ]
 
     async with db.session() as session:
-        await UserRepository(session).update_time(paid_user.id, 30, now + timedelta(hours=36))
+        await UserRepository(session).update_time(paid_user.id, 30, now + timedelta(hours=60))
     m1 = await enforcer.check_all_users()
     assert m1["alerts_sent"] == 1
-    assert "۲ روز" in bot.send_message.await_args.kwargs["text"]
+    assert "۳ روز" in bot.send_message.await_args.kwargs["text"]
     m1_dup = await enforcer.check_all_users()
     assert m1_dup["alerts_sent"] == 0
 
     async with db.session() as session:
-        await UserRepository(session).update_tracking_fields(paid_user.id, notified_2d=True)
+        await UserRepository(session).update_tracking_fields(paid_user.id, notified_3d=True)
         u_db = await UserRepository(session).get_by_id(paid_user.id)
         u_db.expiry_at = now + timedelta(hours=12)
     m2 = await enforcer.check_all_users()
@@ -176,6 +176,7 @@ async def test_renewal_rules_reset_time_volume_and_three_stage_reminders(renew_e
     renewed, summary = await store.renew_service(4001, paid_user.id)
     assert summary["final_price"] == 150000
     assert summary["new_balance"] == 200000
+    assert renewed.notified_3d is False
     assert renewed.notified_2d is False
     assert renewed.low_time_notified is False
     assert renewed.notified_1h is False

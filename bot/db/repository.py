@@ -138,11 +138,17 @@ class UserRepository:
         is_test: bool = False,
         limit_ip: int = 0,
         limit_hwid: int = 0,
+        panel_id: int | None = None,
+        no_expiry: bool = False,
+        is_fair_use_unlimited: bool = False,
+        fair_use_reset_days: int = 14,
+        fair_use_cycle_started_at: datetime | None = None,
     ) -> BotUser:
         user = BotUser(
             name=name,
             section=section,
             config_type_id=config_type_id,
+            panel_id=panel_id,
             package_id=package_id,
             customer_tg_id=customer_tg_id,
             owner_admin_id=owner_admin_id,
@@ -153,6 +159,11 @@ class UserRepository:
             limit_hwid=limit_hwid,
             duration_days=duration_days,
             expiry_at=expiry_at,
+            no_expiry=no_expiry,
+            is_fair_use_unlimited=is_fair_use_unlimited,
+            fair_use_reset_days=max(1, fair_use_reset_days),
+            fair_use_cycle_started_at=fair_use_cycle_started_at
+            or (utc_now() if is_fair_use_unlimited else None),
             status=UserStatus.ACTIVE.value,
             reset_count=0,
             final_used_bytes=0,
@@ -295,6 +306,8 @@ class UserRepository:
             .values(
                 total_bytes=new_total_bytes,
                 low_vol_notified=False,
+                notified_low_10pct=False,
+                notified_depleted=False,
                 expired_or_depleted_at=None,
             )
         )
@@ -313,6 +326,7 @@ class UserRepository:
             .values(
                 duration_days=duration_days,
                 expiry_at=new_expiry_at,
+                notified_3d=False,
                 notified_2d=False,
                 low_time_notified=False,
                 notified_1h=False,
@@ -327,25 +341,46 @@ class UserRepository:
         user_id: int,
         *,
         last_known_used_bytes: int | None = None,
+        notified_3d: bool | None = None,
         notified_2d: bool | None = None,
         low_time_notified: bool | None = None,
         notified_1h: bool | None = None,
+        notified_low_10pct: bool | None = None,
         low_vol_notified: bool | None = None,
+        notified_depleted: bool | None = None,
         expired_or_depleted_at: datetime | None = None,
+        auto_renew_enabled: bool | None = None,
+        auto_renew_reserved_toman: int | None = None,
+        fair_use_cycle_started_at: datetime | None = None,
+        fair_use_pending_approval: bool | None = None,
     ) -> bool:
         values: dict = {}
         if last_known_used_bytes is not None:
             values["last_known_used_bytes"] = last_known_used_bytes
+        if notified_3d is not None:
+            values["notified_3d"] = notified_3d
         if notified_2d is not None:
             values["notified_2d"] = notified_2d
         if low_time_notified is not None:
             values["low_time_notified"] = low_time_notified
         if notified_1h is not None:
             values["notified_1h"] = notified_1h
+        if notified_low_10pct is not None:
+            values["notified_low_10pct"] = notified_low_10pct
         if low_vol_notified is not None:
             values["low_vol_notified"] = low_vol_notified
+        if notified_depleted is not None:
+            values["notified_depleted"] = notified_depleted
         if expired_or_depleted_at is not None:
             values["expired_or_depleted_at"] = expired_or_depleted_at
+        if auto_renew_enabled is not None:
+            values["auto_renew_enabled"] = auto_renew_enabled
+        if auto_renew_reserved_toman is not None:
+            values["auto_renew_reserved_toman"] = auto_renew_reserved_toman
+        if fair_use_cycle_started_at is not None:
+            values["fair_use_cycle_started_at"] = fair_use_cycle_started_at
+        if fair_use_pending_approval is not None:
+            values["fair_use_pending_approval"] = fair_use_pending_approval
         if not values:
             return False
         stmt = update(BotUser).where(BotUser.id == user_id).values(**values)

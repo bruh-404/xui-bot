@@ -33,37 +33,48 @@ class UserService:
         db_manager: DatabaseManager,
         panel_client: PanelClient,
         custom_sub_url: str = "",
+        panel_manager=None,
     ):
         self.db_manager = db_manager
         self.panel_client = panel_client
         self.custom_sub_url = custom_sub_url
+        self.panel_manager = panel_manager
         self._user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def _get_user_lock(self, user_id: int) -> asyncio.Lock:
         return self._user_locks[user_id]
 
-    async def get_adapter(self) -> BasePanelAdapter:
+    async def get_panel_client(self, panel_id: int | None = None) -> PanelClient:
+        if self.panel_manager is not None:
+            return await self.panel_manager.get_client(panel_id)
+        return self.panel_client
+
+    async def get_adapter(self, panel_id: int | None = None) -> BasePanelAdapter:
+        if self.panel_manager is not None:
+            return await self.panel_manager.get_adapter(panel_id)
         if self.panel_client.adapter:
             return self.panel_client.adapter
         return await self.panel_client.detect_version_and_init_adapter()
 
-    async def get_sub_url(self, sub_id: str) -> str:
-
-        if self.custom_sub_url:
-            base = self.custom_sub_url.rstrip("/")
+    async def get_sub_url(self, sub_id: str, panel_id: int | None = None) -> str:
+        custom_url = (
+            await self.panel_manager.get_custom_sub_url(panel_id)
+            if self.panel_manager is not None
+            else self.custom_sub_url
+        )
+        if custom_url:
+            base = custom_url.rstrip("/")
             return f"{base}/{sub_id}"
 
-        adapter = await self.get_adapter()
+        client = await self.get_panel_client(panel_id)
+        adapter = await self.get_adapter(panel_id)
         settings = await adapter.get_all_settings()
 
         if settings.sub_uri:
             return f"{settings.sub_uri.rstrip('/')}/{sub_id}"
 
-        host = (
-            settings.sub_domain
-            or self.panel_client.base_url.split("://")[-1].split(":")[0].split("/")[0]
-        )
-        scheme = "https" if "https://" in self.panel_client.base_url else "http"
+        host = settings.sub_domain or client.base_url.split("://")[-1].split(":")[0].split("/")[0]
+        scheme = "https" if "https://" in client.base_url else "http"
         port_part = (
             f":{settings.sub_port}"
             if settings.sub_port and settings.sub_port not in (80, 443)
@@ -100,6 +111,7 @@ class UserService:
         limit_ip: int = 0,
         limit_hwid: int = 0,
         tg_id: int = 0,
+        panel_id: int | None = None,
     ) -> tuple[str, str, list[dict], list[str], str]:
 
         client_uuid = str(uuid.uuid4())
@@ -138,9 +150,15 @@ class UserService:
             await self.rollback_created_emails(adapter, created_emails)
             raise
 
-        sub_url = await self.get_sub_url(sub_id)
+        sub_url = await self.get_sub_url(sub_id, panel_id=panel_id)
         config_links = await self.fetch_links_with_fallback(
-            adapter, sub_id, sub_url, client_instances, inbound_dict, client_uuid
+            adapter,
+            sub_id,
+            sub_url,
+            client_instances,
+            inbound_dict,
+            client_uuid,
+            panel_id=panel_id,
         )
         return client_uuid, sub_id, client_instances, config_links, sub_url
 
@@ -160,6 +178,7 @@ class UserService:
         client_instances: list[dict],
         inbound_dict: dict[int, Inbound],
         client_uuid: str,
+        panel_id: int | None = None,
     ) -> list[str]:
 
         config_links: list[str] = []
@@ -168,11 +187,12 @@ class UserService:
         except Exception:
             pass
 
+        client = await self.get_panel_client(panel_id)
         if not config_links:
-            config_links = await self.panel_client.fetch_subscription_links(sub_url)
+            config_links = await client.fetch_subscription_links(sub_url)
 
         if not config_links:
-            host = self.panel_client.base_url.split("://")[-1].split(":")[0].split("/")[0]
+            host = client.base_url.split("://")[-1].split(":")[0].split("/")[0]
             for inst in client_instances:
                 ib = inbound_dict.get(inst["inbound_id"])
                 if ib:
@@ -283,8 +303,6 @@ class UserService:
         customer_tg_id: int | None = None,
     ) -> dict:
 
-        adapter = await self.get_adapter()
-
         async with self.db_manager.session() as session:
             user_repo = UserRepository(session)
             user = await user_repo.get_by_id(user_id)
@@ -296,6 +314,8 @@ class UserService:
                     raise PermissionError("access_denied")
             elif not is_super_admin and user.owner_admin_id != admin_id:
                 raise PermissionError("access_denied")
+
+            adapter = await self.get_adapter(user.panel_id)
 
             if user.owner_admin:
                 creator_name = user.owner_admin.display_name or str(user.owner_admin.telegram_id)
@@ -318,7 +338,7 @@ class UserService:
                 if user.expiry_at.tzinfo is None
                 else user.expiry_at
             )
-            is_unlimited = user.total_bytes == 0
+            is_unlimited = user.total_bytes == 0 or bool(user.is_fair_use_unlimited)
             status_fa = "فعال"
             status_emoji = "🟢"
 
@@ -328,10 +348,10 @@ class UserService:
             elif user.status == UserStatus.UNHEALTHY.value:
                 status_fa = "ناسالم"
                 status_emoji = "⚠️"
-            elif now >= user_exp:
+            elif not user.no_expiry and now >= user_exp:
                 status_fa = "منقضی شده"
                 status_emoji = "🔴"
-            elif not is_unlimited and total_used_bytes >= user.total_bytes:
+            elif user.total_bytes > 0 and total_used_bytes >= user.total_bytes:
                 status_fa = "اتمام حجم"
                 status_emoji = "🔴"
             elif not is_unlimited and (user.total_bytes - total_used_bytes) <= (
@@ -340,7 +360,7 @@ class UserService:
                 status_fa = "رو به اتمام"
                 status_emoji = "🟡"
 
-            sub_url = await self.get_sub_url(user.sub_id)
+            sub_url = await self.get_sub_url(user.sub_id, panel_id=user.panel_id)
             remaining_bytes = -1 if is_unlimited else max(0, user.total_bytes - total_used_bytes)
 
             return {
@@ -811,8 +831,6 @@ class UserService:
         customer_tg_id: int | None = None,
     ) -> tuple[list[str], str]:
 
-        adapter = await self.get_adapter()
-
         async with self.db_manager.session() as session:
             user_repo = UserRepository(session)
             user = await user_repo.get_by_id(user_id)
@@ -825,7 +843,8 @@ class UserService:
             elif not is_super_admin and user.owner_admin_id != admin_id:
                 raise PermissionError("access_denied")
 
-            sub_url = await self.get_sub_url(user.sub_id)
+            adapter = await self.get_adapter(user.panel_id)
+            sub_url = await self.get_sub_url(user.sub_id, panel_id=user.panel_id)
             all_inbounds = await adapter.list_inbounds()
             inbound_dict = {ib.id: ib for ib in all_inbounds}
             instances = [
@@ -834,6 +853,12 @@ class UserService:
             ]
             c_uuid = user.clients[0].client_uuid if user.clients else ""
             links = await self.fetch_links_with_fallback(
-                adapter, user.sub_id, sub_url, instances, inbound_dict, c_uuid
+                adapter,
+                user.sub_id,
+                sub_url,
+                instances,
+                inbound_dict,
+                c_uuid,
+                panel_id=user.panel_id,
             )
             return links, sub_url

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.models import (
     BotSettings,
+    BotUser,
     CampaignCredit,
     CampaignProgress,
     ConfigType,
@@ -17,12 +18,15 @@ from bot.db.models import (
     DiscountUsage,
     IranServer,
     Package,
+    PanelServer,
     PaymentReceipt,
     ReceiptStatus,
     RequiredChannel,
     RewardCampaign,
+    StoreCategory,
     TestClaim,
     TestScope,
+    UserStatus,
     WalletTransaction,
     utc_now,
 )
@@ -219,6 +223,156 @@ class CustomerRepository:
             return False, (cust.wallet_balance if cust else 0)
         return True, int(new_bal)
 
+    async def get_reserved_balance(
+        self, telegram_id: int, exclude_bot_user_id: int | None = None
+    ) -> tuple[int, list[tuple[str, int]]]:
+        stmt = select(BotUser.id, BotUser.name, BotUser.auto_renew_reserved_toman).where(
+            BotUser.customer_tg_id == telegram_id,
+            BotUser.auto_renew_enabled.is_(True),
+            BotUser.auto_renew_reserved_toman > 0,
+            BotUser.status != UserStatus.DELETED.value,
+        )
+        if exclude_bot_user_id is not None:
+            stmt = stmt.where(BotUser.id != exclude_bot_user_id)
+        res = await self.session.execute(stmt)
+        rows = [(str(name), int(amt)) for _, name, amt in res.all()]
+        return sum(amt for _, amt in rows), rows
+
+
+class PanelServerRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self,
+        name: str,
+        base_url: str,
+        username: str,
+        password: str,
+        *,
+        two_factor_code: str = "",
+        api_token: str = "",
+        verify_ssl: bool = False,
+        timeout: float = 15.0,
+        region_code: str = "",
+        region_flag: str = "",
+        region_name: str = "",
+        custom_sub_url: str = "",
+        is_default: bool = False,
+    ) -> PanelServer:
+        if is_default:
+            await self.session.execute(update(PanelServer).values(is_default=False))
+        p = PanelServer(
+            name=name.strip(),
+            base_url=base_url.strip().rstrip("/"),
+            username=username.strip(),
+            password=password,
+            two_factor_code=two_factor_code.strip(),
+            api_token=api_token.strip(),
+            verify_ssl=verify_ssl,
+            timeout=timeout,
+            region_code=region_code.strip().upper(),
+            region_flag=region_flag.strip(),
+            region_name=region_name.strip(),
+            custom_sub_url=custom_sub_url.strip(),
+            is_default=is_default,
+            is_active=True,
+        )
+        self.session.add(p)
+        await self.session.flush()
+        return p
+
+    async def get_by_id(self, panel_id: int) -> PanelServer | None:
+        stmt = select(PanelServer).where(PanelServer.id == panel_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def get_default(self) -> PanelServer | None:
+        stmt = select(PanelServer).where(PanelServer.is_default.is_(True))
+        res = await self.session.execute(stmt)
+        p = res.scalar_one_or_none()
+        if p:
+            return p
+        all_p = await self.list_all(active_only=True)
+        return all_p[0] if all_p else None
+
+    async def list_all(self, active_only: bool = False) -> list[PanelServer]:
+        stmt = select(PanelServer)
+        if active_only:
+            stmt = stmt.where(PanelServer.is_active.is_(True))
+        stmt = stmt.order_by(PanelServer.is_default.desc(), PanelServer.id.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def update(self, panel_id: int, **kwargs) -> PanelServer | None:
+        p = await self.get_by_id(panel_id)
+        if not p:
+            return None
+        if kwargs.get("is_default"):
+            await self.session.execute(update(PanelServer).values(is_default=False))
+        for k, v in kwargs.items():
+            if hasattr(p, k):
+                setattr(p, k, v)
+        await self.session.flush()
+        return p
+
+    async def delete(self, panel_id: int) -> bool:
+        p = await self.get_by_id(panel_id)
+        if not p:
+            return False
+        await self.session.delete(p)
+        await self.session.flush()
+        return True
+
+
+class StoreCategoryRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(
+        self, name: str, description: str | None = None, sort_order: int = 0
+    ) -> StoreCategory:
+        cat = StoreCategory(
+            name=name.strip(),
+            description=description,
+            sort_order=sort_order,
+            is_active=True,
+        )
+        self.session.add(cat)
+        await self.session.flush()
+        return cat
+
+    async def get_by_id(self, cat_id: int) -> StoreCategory | None:
+        stmt = select(StoreCategory).where(StoreCategory.id == cat_id)
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    async def list_all(self, active_only: bool = False) -> list[StoreCategory]:
+        stmt = select(StoreCategory)
+        if active_only:
+            stmt = stmt.where(StoreCategory.is_active.is_(True))
+        stmt = stmt.order_by(StoreCategory.sort_order.asc(), StoreCategory.id.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def update(self, cat_id: int, **kwargs) -> StoreCategory | None:
+        cat = await self.get_by_id(cat_id)
+        if not cat:
+            return None
+        for k, v in kwargs.items():
+            if hasattr(cat, k):
+                setattr(cat, k, v)
+        await self.session.flush()
+        return cat
+
+    async def delete(self, cat_id: int) -> bool:
+        cat = await self.get_by_id(cat_id)
+        if not cat:
+            return False
+        await self.session.delete(cat)
+        await self.session.flush()
+        return True
+
 
 class ConfigTypeRepository:
     def __init__(self, session: AsyncSession):
@@ -230,19 +384,27 @@ class ConfigTypeRepository:
         slug: str,
         *,
         description: str | None = None,
+        panel_id: int | None = None,
+        category_id: int | None = None,
         allow_custom_gb: bool = True,
         price_per_gb: int = 0,
         cost_per_gb: int = 0,
         auto_delete_days: int = 3,
+        allow_extra_traffic: bool = False,
+        extra_traffic_price_per_gb: int = 0,
     ) -> ConfigType:
         ct = ConfigType(
             name=name,
             slug=slug,
             description=description,
+            panel_id=panel_id,
+            category_id=category_id,
             allow_custom_gb=allow_custom_gb,
             price_per_gb=price_per_gb,
             cost_per_gb=cost_per_gb,
             auto_delete_days=auto_delete_days,
+            allow_extra_traffic=allow_extra_traffic,
+            extra_traffic_price_per_gb=extra_traffic_price_per_gb,
         )
         self.session.add(ct)
         await self.session.flush()
@@ -261,6 +423,20 @@ class ConfigTypeRepository:
 
     async def list_all(self, active_only: bool = False) -> list[ConfigType]:
         stmt = select(ConfigType)
+        if active_only:
+            stmt = stmt.where(ConfigType.is_active.is_(True))
+        stmt = stmt.order_by(ConfigType.sort_order.asc(), ConfigType.id.asc())
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def list_by_category(
+        self, category_id: int | None, active_only: bool = True
+    ) -> list[ConfigType]:
+        stmt = select(ConfigType)
+        if category_id is None:
+            stmt = stmt.where(ConfigType.category_id.is_(None))
+        else:
+            stmt = stmt.where(ConfigType.category_id == category_id)
         if active_only:
             stmt = stmt.where(ConfigType.is_active.is_(True))
         stmt = stmt.order_by(ConfigType.sort_order.asc(), ConfigType.id.asc())
@@ -357,6 +533,10 @@ class PackageRepository:
         price_toman: int,
         limit_hwid: int = 0,
         inbound_ids_override: str | None = None,
+        allow_extra_traffic: bool = False,
+        extra_traffic_price_per_gb: int = 0,
+        is_fair_use_unlimited: bool = False,
+        fair_use_reset_days: int = 14,
     ) -> Package:
         pkg = Package(
             config_type_id=config_type_id,
@@ -367,6 +547,10 @@ class PackageRepository:
             limit_hwid=limit_hwid,
             price_toman=price_toman,
             inbound_ids_override=inbound_ids_override,
+            allow_extra_traffic=allow_extra_traffic,
+            extra_traffic_price_per_gb=extra_traffic_price_per_gb,
+            is_fair_use_unlimited=is_fair_use_unlimited,
+            fair_use_reset_days=max(1, fair_use_reset_days),
         )
         self.session.add(pkg)
         await self.session.flush()

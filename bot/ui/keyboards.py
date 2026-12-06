@@ -636,18 +636,68 @@ def wallet_amounts_keyboard(
     )
 
 
-def buy_config_types_keyboard(config_types: list, lang: str = "fa") -> InlineKeyboardMarkup:
+def buy_categories_keyboard(
+    categories: list,
+    has_unassigned: bool = False,
+    lang: str = "fa",
+) -> InlineKeyboardMarkup:
     buttons = []
-    for ct in config_types:
+    for cat in categories:
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f"{dir_mark(lang)}🔹 {bidi_isolate(ct.name)}",
-                    callback_data=f"buy_ct:{ct.id}",
+                    text=f"{dir_mark(lang)}📦 {bidi_isolate(cat.name)}",
+                    callback_data=f"buy_cat:{cat.id}",
+                )
+            ]
+        )
+    if has_unassigned:
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "CATEGORY_UNASSIGNED"),
+                    callback_data="buy_cat:0",
                 )
             ]
         )
     buttons.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def buy_config_types_keyboard(
+    config_types: list,
+    lang: str = "fa",
+    show_region: bool = False,
+    back_cb: str | None = None,
+) -> InlineKeyboardMarkup:
+    from bot.panel.regions import format_region_label
+
+    buttons = []
+    for ct in config_types:
+        reg_suffix = ""
+        if show_region and getattr(ct, "panel", None) is not None:
+            reg_lbl = format_region_label(
+                ct.panel.region_code, ct.panel.region_flag, ct.panel.region_name, lang=lang
+            )
+            if reg_lbl:
+                reg_suffix = f" ({bidi_isolate(reg_lbl)})"
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{dir_mark(lang)}🔹 {bidi_isolate(ct.name)}{reg_suffix}",
+                    callback_data=f"buy_ct:{ct.id}",
+                )
+            ]
+        )
+    if back_cb:
+        buttons.append(
+            [
+                InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data=back_cb),
+                InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu"),
+            ]
+        )
+    else:
+        buttons.append([InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -658,10 +708,12 @@ def buy_packages_keyboard(
     currency: str = "IRT",
     eur_rate: int = 70000,
     usd_rate: int = 65000,
+    back_cb: str = "cust:buy",
 ) -> InlineKeyboardMarkup:
     buttons = []
     for pkg in packages:
-        vol_txt = format_vol_short(pkg.volume_gb, lang=lang)
+        is_fu_unlim = bool(getattr(pkg, "is_fair_use_unlimited", False))
+        vol_txt = format_vol_short(0 if is_fu_unlim else pkg.volume_gb, lang=lang)
         if pkg.limit_ip > 0:
             lim_txt = (
                 f"{to_persian_digits(pkg.limit_ip)} کاربره"
@@ -678,12 +730,17 @@ def buy_packages_keyboard(
             lang=lang,
             short=True,
         )
-        if lang == "fa":
+        if pkg.duration_days <= 0:
+            days_txt = tr(lang, "NO_TIME_LIMIT")
+        elif lang == "fa":
             days_txt = f"{to_persian_digits(pkg.duration_days)} روز"
+        else:
+            days_txt = tr(lang, "DAYS_UNIT", days=pkg.duration_days)
+
+        if lang == "fa":
             meta = rtl_isolate(rtl_join([vol_txt, lim_txt, days_txt], lang="fa", sep=" • "))
             label = f"\u200f📦 {bidi_isolate(pkg.name)} ({meta}) — {price_txt}"
         else:
-            days_txt = tr(lang, "DAYS_UNIT", days=pkg.duration_days)
             meta_parts = [p for p in (vol_txt, lim_txt, days_txt) if p]
             meta = ltr_isolate(" • ".join(meta_parts))
             label = f"\u200e📦 {bidi_isolate(pkg.name)} ({meta}) — {price_txt}"
@@ -715,7 +772,7 @@ def buy_packages_keyboard(
 
     buttons.append(
         [
-            InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:buy"),
+            InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data=back_cb),
             InlineKeyboardButton(text=tr(lang, "BTN_HOME"), callback_data="nav:menu"),
         ]
     )
@@ -807,7 +864,12 @@ def my_packages_keyboard(subs: list, lang: str = "fa") -> InlineKeyboardMarkup:
 
 
 def my_package_details_keyboard(
-    bot_user_id: int, lang: str = "fa", can_renew: bool = False
+    bot_user_id: int,
+    lang: str = "fa",
+    can_renew: bool = False,
+    can_extra_traffic: bool = False,
+    auto_renew_feature_enabled: bool = False,
+    auto_renew_on: bool = False,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = [
         [
@@ -824,6 +886,15 @@ def my_package_details_keyboard(
             )
         ],
     ]
+    if can_extra_traffic:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=tr(lang, "BTN_BUY_EXTRA_TRAFFIC"),
+                    callback_data=f"mypkg:xtraf:{bot_user_id}",
+                )
+            ]
+        )
     if can_renew:
         rows.append(
             [
@@ -832,6 +903,25 @@ def my_package_details_keyboard(
                 )
             ]
         )
+    if auto_renew_feature_enabled:
+        if auto_renew_on:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=tr(lang, "BTN_AUTO_RENEW_ON"),
+                        callback_data=f"mypkg:ar_off:{bot_user_id}",
+                    )
+                ]
+            )
+        else:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=tr(lang, "BTN_AUTO_RENEW_OFF"),
+                        callback_data=f"mypkg:ar_on:{bot_user_id}",
+                    )
+                ]
+            )
     rows.append(
         [
             InlineKeyboardButton(text=tr(lang, "BTN_BACK"), callback_data="cust:mypackages"),
@@ -888,6 +978,10 @@ def store_admin_dashboard_keyboard(
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🖥 پنل‌های سنایی", callback_data="adm:panels"),
+                InlineKeyboardButton(text="📦 پکیج‌ها (دسته‌بندی)", callback_data="adm:categories"),
+            ],
             [
                 InlineKeyboardButton(
                     text=tr(lang, "BTN_ADM_CONFIG_TYPES"), callback_data="adm:config_types"

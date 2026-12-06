@@ -23,10 +23,13 @@ from bot.db.store_repository import (
     CustomerRepository,
     IranServerRepository,
     PackageRepository,
+    PanelServerRepository,
     RequiredChannelRepository,
 )
 from bot.handlers.middlewares import safe_edit_message
 from bot.panel.client import PanelClient
+from bot.panel.manager import PanelManager
+from bot.panel.regions import format_region_label
 from bot.services.campaigns import (
     parse_chat_identifier,
     verify_bot_in_chat,
@@ -59,6 +62,7 @@ class AdminStoreSG(StatesGroup):
     ct_edit_fin_cost = State()
     ct_edit_fin_price = State()
     ct_edit_fin_cleanup = State()
+    ct_edit_xtraf_price = State()
 
     pkg_add_name = State()
     pkg_add_vol = State()
@@ -153,11 +157,61 @@ async def cb_list_config_types(
 
 
 @router.callback_query(F.data == "adm:ct_add")
-async def cb_ct_add_start(query: CallbackQuery, state: FSMContext):
+async def cb_ct_add_start(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    await state.clear()
+    async with db_manager.session() as session:
+        panels = await PanelServerRepository(session).list_all(active_only=True)
+    if panels:
+        rows: list[list[InlineKeyboardButton]] = []
+        for p in panels:
+            reg = format_region_label(p.region_code, p.region_flag, p.region_name, lang="fa")
+            reg_s = f" ({reg})" if reg else ""
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"\u200f🖥 {p.name}{reg_s}",
+                        callback_data=f"adm:ct_add_p:{p.id}",
+                    )
+                ]
+            )
+        rows.append(
+            [InlineKeyboardButton(text=texts_fa.BTN_CANCEL, callback_data="adm:config_types")]
+        )
+        await safe_edit_message(
+            query,
+            text="🖥 <b>ابتدا پنل سنایی مقصد را انتخاب کنید:</b>\n(پرچم و نام ریجن این پنل کنار نام نوع کانفیگ نمایش داده خواهد شد)",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await query.answer()
+        return
+
+    await state.update_data(ct_panel_id=None)
     await state.set_state(AdminStoreSG.ct_add_name)
     await safe_edit_message(
         query,
         text="➕ نام نوع کانفیگ جدید را وارد کنید (مثلاً: <code>تانل</code> یا <code>بین‌الملل</code>):",
+        reply_markup=cancel_keyboard(),
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:ct_add_p:"))
+async def cb_ct_add_pick_panel(
+    query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager
+):
+    panel_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        p = await PanelServerRepository(session).get_by_id(panel_id)
+    reg = format_region_label(p.region_code, p.region_flag, p.region_name, lang="fa") if p else ""
+    reg_hint = f"\n🌍 ریجن پنل انتخابی: <b>{reg}</b>" if reg else ""
+    await state.update_data(ct_panel_id=panel_id, ct_panel_reg=reg)
+    await state.set_state(AdminStoreSG.ct_add_name)
+    await safe_edit_message(
+        query,
+        text=(
+            f"🖥 پنل انتخاب‌شده: <b>{p.name if p else panel_id}</b>{reg_hint}\n\n"
+            "➕ حالا نام نوع کانفیگ جدید را وارد کنید (مثلاً: <code>تانل</code> یا <code>بین‌الملل</code>):"
+        ),
         reply_markup=cancel_keyboard(),
     )
     await query.answer()
@@ -169,10 +223,15 @@ async def msg_ct_add_name(message: Message, state: FSMContext):
     if len(name) < 2:
         await message.answer("⚠️ نام باید حداقل ۲ کاراکتر باشد.")
         return
+    data = await state.get_data()
+    reg = data.get("ct_panel_reg") or ""
+    preview_lbl = f"<b>{name}</b> ({reg})" if reg else f"<b>{name}</b>"
     await state.update_data(ct_name=name)
     await state.set_state(AdminStoreSG.ct_add_price_gb)
     await message.answer(
-        "💵 قیمت فروش <b>هر گیگابایت (حجم دلخواه)</b> به تومان چقدر باشد؟\n(اگر فروش گیگی نمی‌خواهید عدد <code>0</code> بزنید):"
+        f"✅ نام ثبت‌شده: {preview_lbl}\n\n"
+        "💵 قیمت فروش <b>هر گیگابایت (حجم دلخواه)</b> به تومان چقدر باشد؟\n(اگر فروش گیگی نمی‌خواهید عدد <code>0</code> بزنید):",
+        parse_mode="HTML",
     )
 
 
@@ -222,6 +281,7 @@ async def msg_ct_add_cleanup(message: Message, state: FSMContext, db_manager: Da
         ct = await ct_repo.create(
             name=data["ct_name"],
             slug=slug,
+            panel_id=data.get("ct_panel_id"),
             allow_custom_gb=price_gb > 0,
             price_per_gb=price_gb,
             cost_per_gb=int(data["ct_cost_gb"]),
@@ -259,12 +319,26 @@ async def cb_ct_view(query: CallbackQuery, state: FSMContext, db_manager: Databa
         else "⚫ غیرفعال"
     )
 
+    panel_txt = "پنل پیش‌فرض"
+    if ct.panel:
+        reg = format_region_label(ct.panel.region_code, ct.panel.region_flag, ct.panel.region_name)
+        panel_txt = f"{ct.panel.name} ({reg})" if reg else ct.panel.name
+    cat_txt = ct.category.name if ct.category else "بدون پکیج (دسته‌بندی)"
+    xtraf_txt = (
+        f"🟢 فعال ({ct.extra_traffic_price_per_gb:,} ت/گیگ)"
+        if ct.allow_extra_traffic and ct.extra_traffic_price_per_gb > 0
+        else "⚫ غیرفعال"
+    )
+
     text = (
         f"🧩 <b>مدیریت نوع کانفیگ: {ct.name}</b>\n\n"
+        f"🖥 پنل متصل: <b>{panel_txt}</b>\n"
+        f"📦 پکیج (دسته‌بندی): <b>{cat_txt}</b>\n"
         f"📊 وضعیت: <b>{status_txt}</b>\n"
         f"🔌 اینباندهای متصل: <b>{len(ct.inbounds)} اینباند</b>\n"
         f"📦 بسته‌های ثابت: <b>{len(ct.packages)} بسته</b>\n"
         f"✏️ فروش گیگی (داینامیک): <b>{custom_txt}</b>\n"
+        f"➕ خرید ترافیک اضافه: <b>{xtraf_txt}</b>\n"
         f"📉 هزینه دیتاسنتر: <b>{cost_txt}</b>\n"
         f"🗑 پاکسازی پس از پایان: <b>{ct.auto_delete_days} روز</b>\n"
         f"🧪 وضعیت تست این نوع: <b>{test_txt}</b>"
@@ -283,6 +357,14 @@ async def cb_ct_view(query: CallbackQuery, state: FSMContext, db_manager: Databa
                 ),
                 InlineKeyboardButton(
                     text="💵 هزینه / حذف خودکار", callback_data=f"adm:ct_edit_fin:{ct.id}"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="➕ تعرفه ترافیک اضافه", callback_data=f"adm:ct_xtraf:{ct.id}"
+                ),
+                InlineKeyboardButton(
+                    text="🖥 تغییر پنل متصل", callback_data=f"adm:ct_chpanel:{ct.id}"
                 ),
             ],
             [
@@ -323,24 +405,103 @@ async def cb_ct_delete(query: CallbackQuery, state: FSMContext, db_manager: Data
     await cb_list_config_types(query, state, db_manager)
 
 
+@router.callback_query(F.data.startswith("adm:ct_xtraf:"))
+async def cb_ct_xtraf_start(query: CallbackQuery, state: FSMContext):
+    ct_id = int(query.data.split(":")[2])
+    await state.update_data(ct_id=ct_id)
+    await state.set_state(AdminStoreSG.ct_edit_xtraf_price)
+    await safe_edit_message(
+        query,
+        text="➕ تعرفهٔ <b>خرید ترافیک اضافه به ازای هر گیگابایت (تومان)</b> برای این نوع کانفیگ را وارد کنید (<code>0</code> = غیرفعال):",
+        reply_markup=_back_to_admin_kb(f"adm:ct_view:{ct_id}"),
+    )
+    await query.answer()
+
+
+@router.message(AdminStoreSG.ct_edit_xtraf_price)
+async def msg_ct_xtraf_price(message: Message, state: FSMContext, db_manager: DatabaseManager):
+    raw = (
+        (message.text or "")
+        .strip()
+        .replace(",", "")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit():
+        await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید.")
+        return
+    data = await state.get_data()
+    ct_id = int(data["ct_id"])
+    price = int(raw)
+    await state.clear()
+    async with db_manager.session() as session:
+        await ConfigTypeRepository(session).update(
+            ct_id, allow_extra_traffic=(price > 0), extra_traffic_price_per_gb=price
+        )
+    await message.answer(
+        "✅ تعرفهٔ ترافیک اضافه ذخیره شد.", reply_markup=_back_to_admin_kb(f"adm:ct_view:{ct_id}")
+    )
+
+
+@router.callback_query(F.data.startswith("adm:ct_chpanel:"))
+async def cb_ct_change_panel(query: CallbackQuery, db_manager: DatabaseManager):
+    ct_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        panels = await PanelServerRepository(session).list_all(active_only=True)
+    rows = []
+    for p in panels:
+        reg = format_region_label(p.region_code, p.region_flag, p.region_name)
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"\u200f🖥 {p.name}" + (f" ({reg})" if reg else ""),
+                    callback_data=f"adm:ct_setp:{ct_id}:{p.id}",
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text=texts_fa.BTN_BACK, callback_data=f"adm:ct_view:{ct_id}")]
+    )
+    await safe_edit_message(
+        query,
+        text="🖥 پنل جدید برای این نوع کانفیگ را انتخاب کنید:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await query.answer()
+
+
+@router.callback_query(F.data.startswith("adm:ct_setp:"))
+async def cb_ct_set_panel(query: CallbackQuery, state: FSMContext, db_manager: DatabaseManager):
+    parts = query.data.split(":")
+    ct_id, pid = int(parts[2]), int(parts[3])
+    async with db_manager.session() as session:
+        await ConfigTypeRepository(session).update(ct_id, panel_id=pid)
+    await query.answer("✅ پنل تغییر کرد.")
+    query.data = f"adm:ct_view:{ct_id}"
+    await cb_ct_view(query, state, db_manager)
+
+
 @router.callback_query(F.data.startswith("adm:ct_ib:"))
 async def cb_ct_inbounds(
     query: CallbackQuery,
     db_manager: DatabaseManager,
     panel_client: PanelClient,
+    panel_manager: PanelManager | None = None,
 ):
     ct_id = int(query.data.split(":")[2])
-    try:
-        adapter = await panel_client.get_adapter()
-        inbounds = await adapter.list_inbounds()
-    except Exception:
-        await query.answer(texts_fa.PANEL_COMMUNICATION_ERROR, show_alert=True)
-        return
-
     async with db_manager.session() as session:
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
     if not ct:
         await query.answer("⚠️ یافت نشد.", show_alert=True)
+        return
+    try:
+        adapter = (
+            await panel_manager.get_adapter(ct.panel_id)
+            if panel_manager is not None
+            else await panel_client.get_adapter()
+        )
+        inbounds = await adapter.list_inbounds()
+    except Exception:
+        await query.answer(texts_fa.PANEL_COMMUNICATION_ERROR, show_alert=True)
         return
 
     selected = {i.inbound_id for i in ct.inbounds}
@@ -371,13 +532,14 @@ async def cb_ct_inbound_toggle(
     query: CallbackQuery,
     db_manager: DatabaseManager,
     panel_client: PanelClient,
+    panel_manager: PanelManager | None = None,
 ):
     parts = query.data.split(":")
     ct_id, ib_id = int(parts[2]), int(parts[3])
     async with db_manager.session() as session:
         await ConfigTypeRepository(session).toggle_inbound(ct_id, ib_id)
     query.data = f"adm:ct_ib:{ct_id}"
-    await cb_ct_inbounds(query, db_manager, panel_client)
+    await cb_ct_inbounds(query, db_manager, panel_client, panel_manager)
 
 
 @router.callback_query(F.data.startswith("adm:ct_edit_fin:"))
@@ -505,14 +667,31 @@ async def _render_pkg_view(
         f"{to_persian_digits(pkg.limit_ip)} کاربر هم‌زمان" if pkg.limit_ip > 0 else "نامحدود (۰)"
     )
     st_txt = "🟢 فعال" if pkg.is_active else "⚫ غیرفعال"
+    dur_txt = (
+        "♾ بدون محدودیت زمانی"
+        if pkg.duration_days <= 0
+        else f"{to_persian_digits(pkg.duration_days)} روز"
+    )
+    fu_txt = (
+        f"🟢 بله (سقف فرمالیته {vol_txt} | ریست پس از {pkg.fair_use_reset_days} روز)"
+        if pkg.is_fair_use_unlimited
+        else "خیر (بسته حجمی عادی)"
+    )
+    xt_txt = (
+        f"🟢 فعال ({pkg.extra_traffic_price_per_gb:,} ت/گیگ)"
+        if pkg.allow_extra_traffic
+        else "⚫ غیرفعال"
+    )
     text = (
         f"📦 <b>اطلاعات بسته: {pkg.name}</b>\n\n"
         f"🧩 نوع کانفیگ: <b>{ct_name}</b>\n"
         f"📊 وضعیت: <b>{st_txt}</b>\n"
         f"💾 حجم: <b>{vol_txt}</b>\n"
-        f"⏳ مدت اعتبار: <b>{to_persian_digits(pkg.duration_days)} روز</b>\n"
+        f"⏳ مدت اعتبار: <b>{dur_txt}</b>\n"
         f"👥 محدودیت کاربر: <b>{lim_txt}</b>\n"
-        f"💵 قیمت: <b>{to_persian_digits(f'{pkg.price_toman:,}')} تومان</b>\n\n"
+        f"💵 قیمت: <b>{to_persian_digits(f'{pkg.price_toman:,}')} تومان</b>\n"
+        f"♾ نوع نامحدود (منصفانه): <b>{fu_txt}</b>\n"
+        f"➕ خرید ترافیک اضافه: <b>{xt_txt}</b>\n\n"
         "برای تغییر هر فیلد روی دکمهٔ مربوطه کلیک کنید:"
     )
     kb = InlineKeyboardMarkup(
@@ -527,7 +706,7 @@ async def _render_pkg_view(
             ],
             [
                 InlineKeyboardButton(
-                    text="⏳ تغییر مدت (روز)", callback_data=f"adm:pkg_edit:{pkg.id}:days"
+                    text="⏳ تغییر مدت (0=نامحدود)", callback_data=f"adm:pkg_edit:{pkg.id}:days"
                 ),
                 InlineKeyboardButton(
                     text="👥 تغییر تعداد کاربر", callback_data=f"adm:pkg_edit:{pkg.id}:limit_ip"
@@ -536,6 +715,26 @@ async def _render_pkg_view(
             [
                 InlineKeyboardButton(
                     text="💵 تغییر قیمت (تومان)", callback_data=f"adm:pkg_edit:{pkg.id}:price"
+                ),
+                InlineKeyboardButton(
+                    text=f"♾ نامحدود: {'بله' if pkg.is_fair_use_unlimited else 'خیر'}",
+                    callback_data=f"adm:pkg_fu_tog:{pkg.id}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=f"📅 بازه ریست منصفانه ({pkg.fair_use_reset_days} روز)",
+                    callback_data=f"adm:pkg_edit:{pkg.id}:fu_days",
+                ),
+                InlineKeyboardButton(
+                    text=f"➕ ترافیک اضافه: {'فعال' if pkg.allow_extra_traffic else 'خاموش'}",
+                    callback_data=f"adm:pkg_xt_tog:{pkg.id}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="💵 تعرفه هر گیگ ترافیک اضافه",
+                    callback_data=f"adm:pkg_edit:{pkg.id}:xt_price",
                 )
             ],
             [
@@ -579,12 +778,42 @@ async def cb_pkg_toggle(query: CallbackQuery, state: FSMContext, db_manager: Dat
     await query.answer("✅ وضعیت بسته تغییر کرد.")
 
 
+@router.callback_query(F.data.startswith("adm:pkg_fu_tog:"))
+async def cb_pkg_fair_use_toggle(query: CallbackQuery, db_manager: DatabaseManager):
+    pkg_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        repo = PackageRepository(session)
+        pkg = await repo.get_by_id(pkg_id)
+        if not pkg:
+            await query.answer("بسته یافت نشد.", show_alert=True)
+            return
+        await repo.update(pkg_id, is_fair_use_unlimited=not pkg.is_fair_use_unlimited)
+    await _render_pkg_view(query, pkg_id, db_manager)
+    await query.answer("✅ حالت نامحدود منصفانه تغییر کرد.")
+
+
+@router.callback_query(F.data.startswith("adm:pkg_xt_tog:"))
+async def cb_pkg_extra_traffic_toggle(query: CallbackQuery, db_manager: DatabaseManager):
+    pkg_id = int(query.data.split(":")[2])
+    async with db_manager.session() as session:
+        repo = PackageRepository(session)
+        pkg = await repo.get_by_id(pkg_id)
+        if not pkg:
+            await query.answer("بسته یافت نشد.", show_alert=True)
+            return
+        await repo.update(pkg_id, allow_extra_traffic=not pkg.allow_extra_traffic)
+    await _render_pkg_view(query, pkg_id, db_manager)
+    await query.answer("✅ قابلیت خرید ترافیک اضافه تغییر کرد.")
+
+
 _PKG_EDIT_PROMPTS = {
     "name": "✏️ نام جدید بسته را وارد کنید:",
     "vol": "💾 حجم جدید بسته به گیگابایت را وارد کنید (<code>0</code> = نامحدود):",
-    "days": "⏳ مدت اعتبار جدید بسته به روز را وارد کنید (مثلاً <code>30</code>):",
+    "days": "⏳ مدت اعتبار جدید بسته به روز را وارد کنید (<code>0</code> = بدون محدودیت زمانی):",
     "limit_ip": "👥 محدودیت کاربر هم‌زمان جدید را وارد کنید (<code>0</code> = نامحدود):",
     "price": "💵 قیمت جدید بسته به تومان را وارد کنید (مثلاً <code>250000</code>):",
+    "fu_days": "📅 بازهٔ زمانی ریست خودکار/مجاز برای بسته نامحدود چند روز باشد؟ (مثلاً <code>14</code>):",
+    "xt_price": "➕ قیمت هر گیگابایت ترافیک اضافه (تومان) برای این بسته چقدر باشد؟ (<code>0</code> = استفاده از تعرفه نوع کانفیگ):",
 }
 
 
@@ -633,10 +862,24 @@ async def msg_pkg_edit_val(message: Message, state: FSMContext, db_manager: Data
             return
         kwargs["volume_gb"] = v
     elif field == "days":
-        if not raw.isdigit() or int(raw) <= 0:
-            await message.answer("⚠️ عدد صحیح بزرگ‌تر از صفر وارد کنید.")
+        if not raw.isdigit():
+            await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید (0 = بدون محدودیت زمانی).")
             return
         kwargs["duration_days"] = int(raw)
+    elif field == "fu_days":
+        if not raw.isdigit() or int(raw) <= 0:
+            await message.answer("⚠️ عدد صحیح مثبت وارد کنید (مثلاً 14).")
+            return
+        kwargs["fair_use_reset_days"] = int(raw)
+    elif field == "xt_price":
+        clean = raw.replace(",", "")
+        if not clean.isdigit():
+            await message.answer("⚠️ مبلغ صحیح به تومان وارد کنید.")
+            return
+        p_val = int(clean)
+        kwargs["extra_traffic_price_per_gb"] = p_val
+        if p_val > 0:
+            kwargs["allow_extra_traffic"] = True
     elif field == "limit_ip":
         if not raw.isdigit():
             await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید.")
@@ -730,14 +973,21 @@ async def msg_pkg_vol(message: Message, state: FSMContext):
         return
     await state.update_data(pkg_vol=v)
     await state.set_state(AdminStoreSG.pkg_add_days)
-    await message.answer("⏳ مدت اعتبار بسته چند روز باشد؟ (مثلاً <code>30</code>):")
+    await message.answer(
+        "⏳ مدت اعتبار بسته چند روز باشد؟ (مثلاً <code>30</code> یا <code>0</code> برای <b>بدون محدودیت زمانی</b>):",
+        parse_mode="HTML",
+    )
 
 
 @router.message(AdminStoreSG.pkg_add_days)
 async def msg_pkg_days(message: Message, state: FSMContext):
-    raw = (message.text or "").strip()
-    if not raw.isdigit() or int(raw) <= 0:
-        await message.answer("⚠️ تعداد روز باید عدد صحیح بزرگ‌تر از صفر باشد.")
+    raw = (
+        (message.text or "")
+        .strip()
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    )
+    if not raw.isdigit():
+        await message.answer("⚠️ عدد صحیح غیرمنفی وارد کنید (0 = بدون محدودیت زمانی).")
         return
     await state.update_data(pkg_days=int(raw))
     await state.set_state(AdminStoreSG.pkg_add_limit_ip)
@@ -853,16 +1103,27 @@ async def cb_ct_test_tog(query: CallbackQuery, state: FSMContext, db_manager: Da
 
 @router.callback_query(F.data.startswith("adm:ct_test_ib:"))
 async def cb_ct_test_inbounds(
-    query: CallbackQuery, db_manager: DatabaseManager, panel_client: PanelClient
+    query: CallbackQuery,
+    db_manager: DatabaseManager,
+    panel_client: PanelClient,
+    panel_manager: PanelManager | None = None,
 ):
     ct_id = int(query.data.split(":")[2])
-    adapter = await panel_client.get_adapter()
-    all_ibs = {ib.id: ib for ib in await adapter.list_inbounds()}
-
     async with db_manager.session() as session:
         ct = await ConfigTypeRepository(session).get_by_id(ct_id)
     if not ct:
         await query.answer("⚠️ یافت نشد.", show_alert=True)
+        return
+
+    try:
+        adapter = (
+            await panel_manager.get_adapter(ct.panel_id)
+            if panel_manager is not None
+            else await panel_client.get_adapter()
+        )
+        all_ibs = {ib.id: ib for ib in await adapter.list_inbounds()}
+    except Exception:
+        await query.answer(texts_fa.PANEL_COMMUNICATION_ERROR, show_alert=True)
         return
 
     parent_ids = [i.inbound_id for i in ct.inbounds]
@@ -900,14 +1161,17 @@ async def cb_ct_test_inbounds(
 
 @router.callback_query(F.data.startswith("adm:ct_test_ib_tog:"))
 async def cb_ct_test_inbound_toggle(
-    query: CallbackQuery, db_manager: DatabaseManager, panel_client: PanelClient
+    query: CallbackQuery,
+    db_manager: DatabaseManager,
+    panel_client: PanelClient,
+    panel_manager: PanelManager | None = None,
 ):
     parts = query.data.split(":")
     ct_id, ib_id = int(parts[2]), int(parts[3])
     async with db_manager.session() as session:
         await ConfigTypeRepository(session).toggle_test_inbound(ct_id, ib_id)
     query.data = f"adm:ct_test_ib:{ct_id}"
-    await cb_ct_test_inbounds(query, db_manager, panel_client)
+    await cb_ct_test_inbounds(query, db_manager, panel_client, panel_manager)
 
 
 @router.callback_query(F.data.startswith("adm:ct_test_edit:"))
@@ -1109,6 +1373,12 @@ async def cb_store_settings(query: CallbackQuery, state: FSMContext, db_manager:
     )
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🎛 کنترل قابلیت‌ها (ریجن / تمدید خودکار / ترافیک اضافه / نامحدود)",
+                    callback_data="adm:feature_toggles",
+                )
+            ],
             [
                 InlineKeyboardButton(text="💳 تنظیم کارت بانکی", callback_data="adm:set_card"),
                 InlineKeyboardButton(text="👥 گروه رسیدها", callback_data="adm:set_channel"),
