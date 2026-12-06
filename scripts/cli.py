@@ -248,6 +248,43 @@ def provision_ssl_for_domain(domain: str, https_port: int | None = None) -> bool
                 ],
                 capture=False,
             )
+        else:
+            acct = Path("/root/.acme.sh/account.conf")
+            if acct.exists() and (
+                "CF_Key" in acct.read_text(errors="ignore")
+                or "CF_Token" in acct.read_text(errors="ignore")
+            ):
+                print(f"{C_YELLOW}➜ HTTP-01 failed; retrying via Cloudflare DNS-01...{C_RESET}")
+                res_cf = _run(
+                    [
+                        str(acme_sh),
+                        "--issue",
+                        "--dns",
+                        "dns_cf",
+                        "-d",
+                        clean,
+                        "--keylength",
+                        "ec-256",
+                    ],
+                    capture=False,
+                )
+                if res_cf.returncode in (0, 2):
+                    _run(
+                        [
+                            str(acme_sh),
+                            "--install-cert",
+                            "-d",
+                            clean,
+                            "--ecc",
+                            "--fullchain-file",
+                            str(cert_dest),
+                            "--key-file",
+                            str(key_dest),
+                            "--reloadcmd",
+                            "systemctl reload nginx",
+                        ],
+                        capture=False,
+                    )
     else:
         if not shutil.which("certbot"):
             print(f"{C_BLUE}➜ Installing certbot...{C_RESET}")
@@ -373,6 +410,16 @@ def main(argv: list[str] | None = None) -> int:
         interactive_menu()
         return 0
     sub = args[0].lower()
+    if sub == "install-bin":
+        bin_p = Path("/usr/local/bin/xui-bot")
+        bin_p.write_text(
+            '#!/usr/bin/env bash\nexec /opt/xui-bot/.venv/bin/python /opt/xui-bot/scripts/cli.py "$@"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        os.chmod(bin_p, 0o755)
+        print(f"{C_GREEN}✔ Installed {bin_p}{C_RESET}")
+        return 0
     if sub == "status":
         render_banner()
         return 0
